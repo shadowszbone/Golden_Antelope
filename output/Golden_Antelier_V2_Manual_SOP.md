@@ -1,6 +1,6 @@
-# Manual Trade SOP — Golden Antelier System v5.0
+# Manual Trade SOP — Golden Antelier V2
 
-**Methodology:** 11-Logic Confluence + Smart TL + SMC + Frequent Mode | XAUUSD M5
+**Methodology:** 11-Logic Confluence + Adaptive TL + SMC + Frequent Mode | XAUUSD M5
 **Pip:** 1 pip = 0.1 | Contoh: 4210.50 - 4200.05 = 10.45 = **104.5 pips**
 
 ---
@@ -9,7 +9,7 @@
 
 > **"Frequent tapi disiplin. Quality bukan dari kurang trade — tapi dari strict confluence. Setiap trade ≥ 5/11."**
 
-v5.0 focus: **banyak entry/exit dalam sehari** dengan bantuan 2 indikator tambahan (Smart Auto Trendline + SMC). Tak ada session block — trade 24/7 ikut logic.
+v5.0 focus: **banyak entry/exit dalam sehari** dengan bantuan 2 indikator tambahan (Adaptive Trend Lines + SMC). Tak ada session block — trade 24/7 ikut logic.
 
 ---
 
@@ -27,7 +27,7 @@ v5.0 focus: **banyak entry/exit dalam sehari** dengan bantuan 2 indikator tambah
 | 7 | MACD main > signal | ☐ |
 | 8 | Price respect bull trendline | ☐ |
 | 9 | Price masuk demand zone | ☐ |
-| 10 | **Smart Auto Trendline** tunjuk BUY arrow | ☐ |
+| 10 | **Adaptive Trend Lines** tunjuk BUY arrow | ☐ |
 | 11 | **SMC Analytics** tunjuk bullish (BOS/OB) | ☐ |
 
 **TOTAL: ___ /11** — Min **5/11** untuk SCALPING/INTRADAY, min **6/11** untuk SWING.
@@ -44,7 +44,7 @@ v5.0 focus: **banyak entry/exit dalam sehari** dengan bantuan 2 indikator tambah
 | 7 | MACD main < signal | ☐ |
 | 8 | Price respect bear trendline | ☐ |
 | 9 | Price masuk supply zone | ☐ |
-| 10 | **Smart Auto Trendline** tunjuk SELL arrow | ☐ |
+| 10 | **Adaptive Trend Lines** tunjuk SELL arrow | ☐ |
 | 11 | **SMC Analytics** tunjuk bearish (BOS/OB) | ☐ |
 
 **TOTAL: ___ /11**
@@ -98,7 +98,7 @@ Setiap 5-10 min:
 
 ## 5. External Indicator Confirmation (v5.0)
 
-### Smart Auto Trendline
+### Adaptive Trend Lines
 - Indicator draw trendline auto + arrow signal
 - **Bullish arrow** (Buy) = logic 10 bullish
 - **Bearish arrow** (Sell) = logic 10 bearish
@@ -111,14 +111,14 @@ Setiap 5-10 min:
 - Institutional footprint = high-probability zone
 
 ### Combo Rule
-Kalau **kedua-dua STL & SMC confirm** same direction = strong setup. Even kalau confluence 5/11, ini 2 logic last ni weighted lebih (sebab guna institutional logic).
+Kalau **kedua-dua ATL & SMC confirm** same direction = strong setup. Even kalau confluence 5/11, ini 2 logic last ni weighted lebih (sebab guna institutional logic).
 
 ---
 
 ## 6. Entry Execution
 
 ### Order Types
-- **Market** jika price on zone dan STL/SMC confirm
+- **Market** jika price on zone dan ATL/SMC confirm
 - **Limit** jika price masih jauh (set pending)
 
 ### Position Size (ikut equity table)
@@ -168,7 +168,7 @@ Confluence:      ___ /11
 Logic met:
  [ ] EMA  [ ] SR  [ ] PA  [ ] RSI  [ ] Stoch
  [ ] BB   [ ] MACD [ ] TL  [ ] SnD
- [ ] Smart TL     [ ] SMC
+ [ ] Adaptive TL     [ ] SMC
 
 H4 bias:         BULL / BEAR / RANGE
 Session:         Asian / London / NY
@@ -192,7 +192,7 @@ _____________________________________________
 |-----------|-------------|
 | Over-trade (>25/hari) | Max 20/hari, quality focus |
 | Ignore 5/11 threshold nak cepat trade | STRICT - no exception |
-| Trust 1 indicator je (STL je, skip others) | Need BROAD confluence |
+| Trust 1 indicator je (ATL je, skip others) | Need BROAD confluence |
 | Revenge trade selepas 3 loss berturut | Stop 1 jam, review journal |
 | SCALPING hold > 45 min | Close time-based |
 | Risk > 1.5% per trade (nak cover loss) | Stick to risk table |
@@ -210,7 +210,7 @@ _____________________________________________
 1. H4 bias → BULL/BEAR/RANGE
 2. Price to zone → Demand/Supply/TL/SR
 3. Score 11 logic → ≥5/11 (SWING ≥6/11)
-4. CHECK STL + SMC → extra confirmation
+4. CHECK ATL + SMC → extra confirmation
 5. CLASSIFY → SCALP/INTRA/SWING
 6. Risk 0.5/1/1.5% per setup type
 7. SL: swing ±10 pip, cap 80 pip

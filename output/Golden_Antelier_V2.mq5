@@ -1,16 +1,23 @@
 //+------------------------------------------------------------------+
-//|              Golden Antelier EA v5.0 — 11-LOGIC CONFLUENCE       |
-//|   Elliott Wave + Market Structure + Multi-Indicator Confluence   |
-//|   Indicators: EMA | S/R | Price Action | RSI | Stochastic        |
-//|               Bollinger Bands | MACD | Trendline | Supply&Demand |
-//|               Smart Auto Trendline (iCustom) | SMC Analytics     |
-//|   Symbol: XAUUSD M5 | Pip Def: 1 pip = 0.1 (price units)         |
-//|   v5.0 changes: +Smart TL +SMC | bold dashboard | no session lock|
+//|           GOLDEN ANTELIER V2 — v6.0 | 11-LOGIC CONFLUENCE        |
+//|  Elliott Wave + Market Structure + Multi-Indicator Confluence    |
+//|  Embedded Indicators (via #resource):                            |
+//|     - Adaptive Trend Lines   (replaces Smart Auto Trendline)     |
+//|     - SMC Analytics MT5                                          |
+//|  Core Indicators: EMA | S/R | PA | RSI | Stoch | BB | MACD | TL  |
+//|                   Supply & Demand                                |
+//|  Symbol: XAUUSD M5 | Pip: 1 pip = 0.1 (price units)              |
+//|  Candle colors: BULL = Blue  |  BEAR = Red                       |
 //+------------------------------------------------------------------+
-#property copyright   "Golden Antelier EA v5.0"
-#property version     "5.00"
-#property description "11-Logic Confluence | Smart TL + SMC | Frequent Trade Mode"
+#property copyright   "Golden Antelier V2 v6.0"
+#property version     "6.00"
+#property description "Golden Antelier V2 | 11-Logic Confluence | Embedded Indicators"
 #property strict
+
+// Embed external indicators into EA binary — NO need to install separately
+// after EA is compiled. Files MUST exist in MQL5/Indicators/ at COMPILE TIME.
+#resource "\\Indicators\\Adaptive Trend Lines.ex5"
+#resource "\\Indicators\\SMC Analytics MT5.ex5"
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -124,15 +131,13 @@ input int      ScalpRSI_Long      = 45;
 input int      ScalpRSI_Short     = 55;
 input bool     EntryOnEveryBar    = true;  // v5.0: allow tick-based entry (not only new bar)
 
-input group "=== EXTERNAL INDICATORS (iCustom) ==="
-input string   SmartTL_Name       = "Smart Auto TrendLine";  // .ex5 filename (no extension)
-input int      SmartTL_BufBull    = 0;     // Buffer index for bullish signal/line
-input int      SmartTL_BufBear    = 1;     // Buffer index for bearish signal/line
-input bool     UseSmartTL         = true;
-input string   SMC_Name           = "SMC Analytics MT5";      // .ex5 filename (no extension)
-input int      SMC_BufBull        = 0;     // Buffer index for bullish SMC signal
-input int      SMC_BufBear        = 1;     // Buffer index for bearish SMC signal
-input bool     UseSMC             = true;
+input group "=== EMBEDDED INDICATORS (resource) ==="
+input bool     UseAdaptiveTL      = true;  // Adaptive Trend Lines (embedded)
+input int      ATL_BufBull        = 0;     // Buffer index for bullish line/arrow
+input int      ATL_BufBear        = 1;     // Buffer index for bearish line/arrow
+input bool     UseSMC             = true;  // SMC Analytics MT5 (embedded)
+input int      SMC_BufBull        = 0;
+input int      SMC_BufBear        = 1;
 
 input group "=== DASHBOARD & VISUALS ==="
 input bool     ShowDashboard      = true;
@@ -142,11 +147,16 @@ input bool     ShowPLOnChart      = true;
 input bool     HideGridLines      = true;
 input bool     ShowSnDZones       = true;
 input bool     ShowTrendlines     = true;
-input bool     ShowDashboardPanel = true;   // v5.0: background outline panel
+input bool     ShowDashboardPanel = true;
 input color    DashBgColor        = C'18,18,25';
 input color    DashBorderColor    = clrGold;
 input string   DashFont           = "Arial Bold";
-input int      DashFontSize       = 10;     // v5.0: larger from 8
+input int      DashFontSize       = 10;
+
+input group "=== CANDLE COLORS ==="
+input bool     CustomCandleColor  = true;
+input color    BullCandleColor    = clrDodgerBlue;   // v6.0: BULL = BLUE
+input color    BearCandleColor    = clrRed;          // v6.0: BEAR = RED
 
 input group "=== ARROW SIGNAL & ALERT ==="
 input bool     ShowArrowSignal    = true;
@@ -169,9 +179,9 @@ input int      MagicNumber        = 20260128;
 int      handleEMA_Fast, handleEMA_Med, handleEMA_Slow;
 int      handleRSI, handleATR;
 int      handleStoch, handleBB, handleMACD;
-int      handleSmartTL    = INVALID_HANDLE;
-int      handleSMC        = INVALID_HANDLE;
-datetime lastEntryTime    = 0;
+int      handleATL         = INVALID_HANDLE;  // Adaptive Trend Lines (embedded)
+int      handleSMC         = INVALID_HANDLE;
+datetime lastEntryTime     = 0;
 
 double   dailyStartBalance  = 0;
 datetime lastBarTime        = 0;
@@ -548,12 +558,12 @@ int ReadBuffer01Signal(int handle, int bufBull, int bufBear)
    return 0;
 }
 
-int SmartTLSignal()  { return UseSmartTL ? ReadBuffer01Signal(handleSmartTL, SmartTL_BufBull, SmartTL_BufBear) : 0; }
-int SMCSignal()      { return UseSMC     ? ReadBuffer01Signal(handleSMC,     SMC_BufBull,     SMC_BufBear)     : 0; }
+int ATLSignal()  { return UseAdaptiveTL ? ReadBuffer01Signal(handleATL, ATL_BufBull, ATL_BufBear) : 0; }
+int SMCSignal()  { return UseSMC        ? ReadBuffer01Signal(handleSMC, SMC_BufBull, SMC_BufBear) : 0; }
 
 //============================================================
 //  CONFLUENCE SCORING — 11 LOGICS
-//  1-9: as before  10: Smart Auto Trendline  11: SMC Analytics
+//  1-9: as before  10: Adaptive Trend Lines  11: SMC Analytics
 //============================================================
 
 int ConfluenceScore(bool isLong, double ef, double em, double es,
@@ -616,12 +626,12 @@ int ConfluenceScore(bool isLong, double ef, double em, double es,
          ask >= supplyZoneBot - sndBuf && ask <= supplyZoneTop + sndBuf) score++;
    }
 
-   // 10. Smart Auto Trendline (external indicator)
-   int stl = SmartTLSignal();
-   if(isLong  && stl == +1) score++;
-   if(!isLong && stl == -1) score++;
+   // 10. Adaptive Trend Lines (embedded indicator)
+   int atl = ATLSignal();
+   if(isLong  && atl == +1) score++;
+   if(!isLong && atl == -1) score++;
 
-   // 11. SMC Analytics (external indicator)
+   // 11. SMC Analytics (embedded indicator)
    int smc = SMCSignal();
    if(isLong  && smc == +1) score++;
    if(!isLong && smc == -1) score++;
@@ -636,6 +646,14 @@ int ConfluenceScore(bool isLong, double ef, double em, double es,
 void ApplyChartStyle()
 {
    if(HideGridLines) ChartSetInteger(0, CHART_SHOW_GRID, false);
+   if(CustomCandleColor)
+   {
+      ChartSetInteger(0, CHART_COLOR_CHART_UP,    BullCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CHART_DOWN,  BearCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, BullCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, BearCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CHART_LINE,  clrGray);
+   }
    ChartRedraw();
 }
 
@@ -747,7 +765,7 @@ void DrawTopLeft()
    // Draw outline panel first (behind) — estimate height dynamically
    DrawDashPanel(10, 10, panelW, 490, CORNER_LEFT_UPPER);
 
-   LblF(PRE+"H0",  "GOLDEN ANTELIER EA v5.0 | XAUUSD M5",       x1,y,fsBig,hc,CORNER_LEFT_UPPER); y+=step+2;
+   LblF(PRE+"H0",  "GOLDEN ANTELIER V2  v6.0  |  XAUUSD M5",    x1,y,fsBig,hc,CORNER_LEFT_UPPER); y+=step+2;
 
    LblF(PRE+"H1",  "── ACCOUNT INFO ───────────────",            x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
    LblF(PRE+"S1",  StringFormat("%-12s %s","Balance",     cur+" "+DoubleToString(bal,2)),     x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
@@ -781,19 +799,19 @@ void DrawTopLeft()
    LblF(PRE+"SETUP", StringFormat("%-12s %s","Setup Type", lastSetupType),           x1,y,fsBig,setC, CORNER_LEFT_UPPER); y+=step;
    LblF(PRE+"SETINF", lastSetupInfo,                                                 x1,y,fsSm,clrSilver,CORNER_LEFT_UPPER); y+=step;
 
-   // Logic breakdown — now 11 logics
+   // Logic breakdown — now 11 logics (ATL = Adaptive Trend Lines, SMC = SMC Analytics)
    LblF(PRE+"G3",  "── 11-LOGIC BREAKDOWN ─────────", x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
    string logicsTxt1 = "EMA SR PA RSI Stoch BB MACD";
-   string logicsTxt2 = StringFormat("TL SnD STL SMC   Dir:%s", confDir);
+   string logicsTxt2 = StringFormat("TL SnD ATL SMC   Dir:%s", confDir);
    LblF(PRE+"LX1", logicsTxt1, x1, y, fsSm, clrSilver, CORNER_LEFT_UPPER); y+=step;
    LblF(PRE+"LX2", logicsTxt2, x1, y, fsSm, clrSilver, CORNER_LEFT_UPPER); y+=step;
 
-   // External indicator status
-   string stlTxt = (handleSmartTL == INVALID_HANDLE) ? "STL: OFFLINE" : (SmartTLSignal()==+1?"STL: BULL":(SmartTLSignal()==-1?"STL: BEAR":"STL: ---"));
-   string smcTxt = (handleSMC     == INVALID_HANDLE) ? "SMC: OFFLINE" : (SMCSignal()    ==+1?"SMC: BULL":(SMCSignal()    ==-1?"SMC: BEAR":"SMC: ---"));
-   color stlC    = (handleSmartTL == INVALID_HANDLE) ? clrGray : (SmartTLSignal()==+1?clrLimeGreen:(SmartTLSignal()==-1?clrTomato:clrSilver));
-   color smcC    = (handleSMC     == INVALID_HANDLE) ? clrGray : (SMCSignal()    ==+1?clrLimeGreen:(SMCSignal()    ==-1?clrTomato:clrSilver));
-   LblF(PRE+"EXT", StringFormat("%s  |  %s", stlTxt, smcTxt), x1, y, fs, stlC == smcC ? stlC : clrYellow, CORNER_LEFT_UPPER); y+=step;
+   // Embedded indicator status
+   string atlTxt = (handleATL == INVALID_HANDLE) ? "ATL: OFFLINE" : (ATLSignal()==+1?"ATL: BULL":(ATLSignal()==-1?"ATL: BEAR":"ATL: ---"));
+   string smcTxt = (handleSMC == INVALID_HANDLE) ? "SMC: OFFLINE" : (SMCSignal()==+1?"SMC: BULL":(SMCSignal()==-1?"SMC: BEAR":"SMC: ---"));
+   color atlC    = (handleATL == INVALID_HANDLE) ? clrGray : (ATLSignal()==+1?clrLimeGreen:(ATLSignal()==-1?clrTomato:clrSilver));
+   color smcC    = (handleSMC == INVALID_HANDLE) ? clrGray : (SMCSignal()==+1?clrLimeGreen:(SMCSignal()==-1?clrTomato:clrSilver));
+   LblF(PRE+"EXT", StringFormat("%s  |  %s", atlTxt, smcTxt), x1, y, fs, (atlC == smcC) ? atlC : clrYellow, CORNER_LEFT_UPPER); y+=step;
    LblF(PRE+"TS",  "Updated: " + TimeToString(TimeCurrent(),TIME_MINUTES), x1,y,fsSm,C'120,120,120',CORNER_LEFT_UPPER);
 
    ChartRedraw();
@@ -1218,7 +1236,7 @@ void DrawArrow(bool isBuy, double price, ulong tkt, string setupType, int score)
 
 void FireAlert(string msg)
 {
-   if(EnableAlertPopup) Alert("[Golden Antelier] ", msg);
+   if(EnableAlertPopup) Alert("[Golden Antelier V2] ", msg);
    if(EnableAlertSound) PlaySound(AlertSoundFile);
    Print("[ALERT] ", msg);
 }
@@ -1482,18 +1500,18 @@ int OnInit()
    handleBB       = iBands(_Symbol, PERIOD_M5, BB_Period, 0, BB_Dev, PRICE_CLOSE);
    handleMACD     = iMACD(_Symbol, PERIOD_M5, MACD_Fast, MACD_Slow, MACD_Signal, PRICE_CLOSE);
 
-   // External custom indicators — load from MQL5/Indicators/
-   if(UseSmartTL)
+   // External custom indicators — EMBEDDED via #resource, load from EA binary
+   if(UseAdaptiveTL)
    {
-      handleSmartTL = iCustom(_Symbol, PERIOD_M5, SmartTL_Name);
-      if(handleSmartTL == INVALID_HANDLE)
-         Print("WARN: Smart Auto TrendLine not found. Place '", SmartTL_Name, ".ex5' in MQL5/Indicators/");
+      handleATL = iCustom(_Symbol, PERIOD_M5, "::Indicators\\Adaptive Trend Lines.ex5");
+      if(handleATL == INVALID_HANDLE)
+         Print("WARN: Adaptive Trend Lines load failed (resource error).");
    }
    if(UseSMC)
    {
-      handleSMC = iCustom(_Symbol, PERIOD_M5, SMC_Name);
+      handleSMC = iCustom(_Symbol, PERIOD_M5, "::Indicators\\SMC Analytics MT5.ex5");
       if(handleSMC == INVALID_HANDLE)
-         Print("WARN: SMC Analytics not found. Place '", SMC_Name, ".ex5' in MQL5/Indicators/");
+         Print("WARN: SMC Analytics load failed (resource error).");
    }
 
    if(handleEMA_Fast==INVALID_HANDLE||handleRSI==INVALID_HANDLE||handleATR==INVALID_HANDLE ||
@@ -1510,7 +1528,7 @@ int OnInit()
    DrawBottomLeft();
    DrawPLLabels();
 
-   Print("Golden Antelier EA v4.0 | Equity: $", AccountInfoDouble(ACCOUNT_EQUITY),
+   Print("Golden Antelier V2 v6.0 | Equity: $", AccountInfoDouble(ACCOUNT_EQUITY),
          " | Lot: ", EquityLot(), " | MinConfluence: ", MinConfluence, "/11 | Pip=", PipSize());
    return INIT_SUCCEEDED;
 }
@@ -1528,8 +1546,8 @@ void OnDeinit(const int reason)
    IndicatorRelease(handleStoch);
    IndicatorRelease(handleBB);
    IndicatorRelease(handleMACD);
-   if(handleSmartTL != INVALID_HANDLE) IndicatorRelease(handleSmartTL);
-   if(handleSMC     != INVALID_HANDLE) IndicatorRelease(handleSMC);
+   if(handleATL != INVALID_HANDLE) IndicatorRelease(handleATL);
+   if(handleSMC != INVALID_HANDLE) IndicatorRelease(handleSMC);
    ChartRedraw();
 }
 

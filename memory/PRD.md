@@ -46,21 +46,10 @@ Review existing MQL5 EA `GoldWaveStructure_EA.mq5` and:
 - P2: backtesting parameter optimization preset
 
 ## Status
-- [x] EA rewritten with 9-logic confluence
-- [x] Dashboard updated (red/green confluence display)
-- [x] Candle bull/bear section removed
-- [x] Pip math standardized to 1 pip = 0.1
-- [x] Arrow + alert system added
-- [x] Both SOPs delivered (.md + .pdf)
-- [x] v4.1: Trendline ray bounded (+12 bars, not infinite)
-- [x] v4.1: Entry line (colored) + SL line (red dashed) with pip labels per position
-- [x] v4.1: Elliott Wave cycle visualization (3 past cycles with W1-W5/A-B-C labels)
-- [x] v4.1: Setup Type classifier (SCALPING/INTRADAY/SWING) on dashboard, arrow, and alert
-- [x] v4.1: Preview setup type shown when no trade open (ATR-based)
-- [x] v5.0: Smart Auto Trendline + SMC Analytics via iCustom (logic #10 & #11)
-- [x] v5.0: 11-logic confluence (was 9)
-- [x] v5.0: Bold + larger dashboard font (Arial Bold 10pt default) with outline panel
-- [x] v5.0: Frequent trade mode — session filter off, cooldown 60s, more open trades, tick entry
-- [x] v5.0: External indicator status line on dashboard (STL/SMC bull/bear/offline)
-- [ ] User to compile in MetaEditor F7 (no MQL5 compiler in sandbox)
-- [ ] User to place 2 .ex5 indicators in MQL5/Indicators/ before attach EA
+- [x] v6.0 / V2: Renamed everything to "Golden Antelier V2"
+- [x] v6.0: Adaptive Trend Lines replaces Smart Auto Trendline (logic #10)
+- [x] v6.0: Both indicators EMBEDDED via `#resource` (no separate install after compile)
+- [x] v6.0: Candle colors — BULL=DodgerBlue, BEAR=Red via ApplyChartStyle
+- [x] v5.0 features kekal: 11-logic, frequent mode, bold dashboard, outline panel, Setup Type
+- [ ] User compile in MetaEditor F7 WITH indicator files in MQL5/Indicators/ (one-time)
+- [ ] After compile: EA .ex5 standalone (no need to keep indicator files)

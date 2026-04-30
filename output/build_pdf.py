@@ -139,10 +139,10 @@ def md_to_pdf(md_path, pdf_path, title):
     print(f"OK: {pdf_path}")
 
 
-md_to_pdf("/app/output/Golden_Antelier_EA_SOP.md",
-          "/app/output/Golden_Antelier_EA_SOP.pdf",
-          "Golden Antelier EA - SOP")
+md_to_pdf("/app/output/Golden_Antelier_V2_SOP.md",
+          "/app/output/Golden_Antelier_V2_SOP.pdf",
+          "Golden Antelier V2 - EA SOP")
 
-md_to_pdf("/app/output/Manual_Trade_SOP.md",
-          "/app/output/Manual_Trade_SOP.pdf",
-          "Manual Trade SOP - Golden Antelier")
+md_to_pdf("/app/output/Golden_Antelier_V2_Manual_SOP.md",
+          "/app/output/Golden_Antelier_V2_Manual_SOP.pdf",
+          "Manual Trade SOP - Golden Antelier V2")
