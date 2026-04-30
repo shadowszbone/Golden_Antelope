@@ -1,13 +1,15 @@
 //+------------------------------------------------------------------+
-//|              Golden Antelier EA v4.0 — 9-LOGIC CONFLUENCE        |
+//|              Golden Antelier EA v5.0 — 11-LOGIC CONFLUENCE       |
 //|   Elliott Wave + Market Structure + Multi-Indicator Confluence   |
 //|   Indicators: EMA | S/R | Price Action | RSI | Stochastic        |
 //|               Bollinger Bands | MACD | Trendline | Supply&Demand |
+//|               Smart Auto Trendline (iCustom) | SMC Analytics     |
 //|   Symbol: XAUUSD M5 | Pip Def: 1 pip = 0.1 (price units)         |
+//|   v5.0 changes: +Smart TL +SMC | bold dashboard | no session lock|
 //+------------------------------------------------------------------+
-#property copyright   "Golden Antelier EA v4.0"
-#property version     "4.00"
-#property description "9-Logic Confluence | Auto Trendline & SnD | Arrow + Alert"
+#property copyright   "Golden Antelier EA v5.0"
+#property version     "5.00"
+#property description "11-Logic Confluence | Smart TL + SMC | Frequent Trade Mode"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -24,17 +26,17 @@ CSymbolInfo    symInfo;
 
 input group "=== RISK MANAGEMENT ==="
 input double   MaxDailyLossPct    = 5.0;
-input int      MaxOpenTrades      = 3;
+input int      MaxOpenTrades      = 6;     // v5.0: raised for frequent trade
 
 input group "=== TRAILING STOP (in PIPS) ==="
 input bool     UseTrailingStop    = true;
-input int      TrailingPips       = 80;    // Trail distance (pip)
-input int      TrailingStep       = 30;    // Trail step (pip)
-input int      BreakevenPips      = 50;    // Move SL to BE after X pip profit
+input int      TrailingPips       = 60;    // v5.0: tighter for scalp
+input int      TrailingStep       = 20;
+input int      BreakevenPips      = 30;    // v5.0: BE earlier
 
 input group "=== SL SETTINGS (in PIPS) ==="
-input int      MaxSL_Pips         = 100;   // Hard cap SL (pip)
-input int      SR_Buffer_Pips     = 10;    // Buffer beyond S/R (pip)
+input int      MaxSL_Pips         = 80;    // v5.0: tighter
+input int      SR_Buffer_Pips     = 8;
 
 input group "=== EQUITY LOT SIZING ==="
 input double   LotBase_Equity     = 500.0;
@@ -43,8 +45,9 @@ input double   LotBase_Size       = 0.01;
 input double   LotStep_Size       = 0.01;
 input double   LotMax             = 0.15;
 
-input group "=== CONFLUENCE FILTER (9 logics) ==="
-input int      MinConfluence      = 5;     // Min signals required (out of 9)
+input group "=== CONFLUENCE FILTER (11 logics) ==="
+input int      MinConfluence      = 5;     // Min signals required (out of 11) — frequent
+input int      EntryCooldownSec   = 60;    // v5.0: min seconds between entries (any direction)
 
 input group "=== ELLIOTT WAVE ==="
 input int      SwingLookback      = 15;
@@ -108,17 +111,28 @@ input bool     UsePAFilter        = true;
 input double   PinBarWickRatio    = 2.0;
 
 input group "=== SESSION FILTER ==="
-input bool     UseSessionFilter   = true;
+input bool     UseSessionFilter   = false; // v5.0: OFF — trade 24/7 for max frequency
 input int      LondonOpen         = 8;
 input int      NYOpen             = 13;
 input int      SessionClose       = 21;
-input bool     TradeAsianSession  = true;  // For frequent trades
+input bool     TradeAsianSession  = true;
 
 input group "=== SCALP MODE ==="
 input bool     ScalpMode          = true;
-input int      ScalpTP_Pips       = 40;
+input int      ScalpTP_Pips       = 25;    // v5.0: smaller TP for faster close
 input int      ScalpRSI_Long      = 45;
 input int      ScalpRSI_Short     = 55;
+input bool     EntryOnEveryBar    = true;  // v5.0: allow tick-based entry (not only new bar)
+
+input group "=== EXTERNAL INDICATORS (iCustom) ==="
+input string   SmartTL_Name       = "Smart Auto TrendLine";  // .ex5 filename (no extension)
+input int      SmartTL_BufBull    = 0;     // Buffer index for bullish signal/line
+input int      SmartTL_BufBear    = 1;     // Buffer index for bearish signal/line
+input bool     UseSmartTL         = true;
+input string   SMC_Name           = "SMC Analytics MT5";      // .ex5 filename (no extension)
+input int      SMC_BufBull        = 0;     // Buffer index for bullish SMC signal
+input int      SMC_BufBear        = 1;     // Buffer index for bearish SMC signal
+input bool     UseSMC             = true;
 
 input group "=== DASHBOARD & VISUALS ==="
 input bool     ShowDashboard      = true;
@@ -128,6 +142,11 @@ input bool     ShowPLOnChart      = true;
 input bool     HideGridLines      = true;
 input bool     ShowSnDZones       = true;
 input bool     ShowTrendlines     = true;
+input bool     ShowDashboardPanel = true;   // v5.0: background outline panel
+input color    DashBgColor        = C'18,18,25';
+input color    DashBorderColor    = clrGold;
+input string   DashFont           = "Arial Bold";
+input int      DashFontSize       = 10;     // v5.0: larger from 8
 
 input group "=== ARROW SIGNAL & ALERT ==="
 input bool     ShowArrowSignal    = true;
@@ -150,6 +169,9 @@ input int      MagicNumber        = 20260128;
 int      handleEMA_Fast, handleEMA_Med, handleEMA_Slow;
 int      handleRSI, handleATR;
 int      handleStoch, handleBB, handleMACD;
+int      handleSmartTL    = INVALID_HANDLE;
+int      handleSMC        = INVALID_HANDLE;
+datetime lastEntryTime    = 0;
 
 double   dailyStartBalance  = 0;
 datetime lastBarTime        = 0;
@@ -500,9 +522,38 @@ void DrawSnDZones()
 }
 
 //============================================================
-//  CONFLUENCE SCORING — 9 LOGICS
-//  1.EMA align  2.S/R  3.PA  4.RSI  5.Stochastic
-//  6.Bollinger  7.MACD  8.Trendline  9.Supply/Demand
+//  EXTERNAL INDICATOR HELPERS (iCustom)
+//  Returns: +1 = bullish signal, -1 = bearish, 0 = neutral/none
+//============================================================
+
+int ReadBuffer01Signal(int handle, int bufBull, int bufBear)
+{
+   if(handle == INVALID_HANDLE) return 0;
+   double bull[1], bear[1];
+   ArraySetAsSeries(bull, true); ArraySetAsSeries(bear, true);
+   bool okB = (CopyBuffer(handle, bufBull, 0, 1, bull) == 1);
+   bool okS = (CopyBuffer(handle, bufBear, 0, 1, bear) == 1);
+
+   bool hasBull = okB && bull[0] != 0.0 && bull[0] != EMPTY_VALUE;
+   bool hasBear = okS && bear[0] != 0.0 && bear[0] != EMPTY_VALUE;
+
+   if(hasBull && !hasBear) return +1;
+   if(hasBear && !hasBull) return -1;
+   if(hasBull && hasBear)
+   {
+      // Both active — tie-break by comparing values (arrow markers often
+      // place signal on the candle opposite to direction)
+      return (bull[0] > bear[0]) ? +1 : -1;
+   }
+   return 0;
+}
+
+int SmartTLSignal()  { return UseSmartTL ? ReadBuffer01Signal(handleSmartTL, SmartTL_BufBull, SmartTL_BufBear) : 0; }
+int SMCSignal()      { return UseSMC     ? ReadBuffer01Signal(handleSMC,     SMC_BufBull,     SMC_BufBear)     : 0; }
+
+//============================================================
+//  CONFLUENCE SCORING — 11 LOGICS
+//  1-9: as before  10: Smart Auto Trendline  11: SMC Analytics
 //============================================================
 
 int ConfluenceScore(bool isLong, double ef, double em, double es,
@@ -564,6 +615,17 @@ int ConfluenceScore(bool isLong, double ef, double em, double es,
       if(supplyZoneTop > 0 && supplyZoneBot > 0 &&
          ask >= supplyZoneBot - sndBuf && ask <= supplyZoneTop + sndBuf) score++;
    }
+
+   // 10. Smart Auto Trendline (external indicator)
+   int stl = SmartTLSignal();
+   if(isLong  && stl == +1) score++;
+   if(!isLong && stl == -1) score++;
+
+   // 11. SMC Analytics (external indicator)
+   int smc = SMCSignal();
+   if(isLong  && smc == +1) score++;
+   if(!isLong && smc == -1) score++;
+
    return score;
 }
 
@@ -596,6 +658,43 @@ void Lbl(string name, string text, int x, int y, int sz, color clr, ENUM_BASE_CO
 }
 
 //============================================================
+//  LABEL HELPER with configurable font
+//============================================================
+
+void LblF(string name, string text, int x, int y, int sz, color clr, ENUM_BASE_CORNER corner)
+{
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+   ObjectSetString(0,  name, OBJPROP_TEXT,       text);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE,  x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE,  y);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,      clr);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE,   sz);
+   ObjectSetString(0,  name, OBJPROP_FONT,       DashFont);
+   ObjectSetInteger(0, name, OBJPROP_CORNER,     corner);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN,     true);
+}
+
+void DrawDashPanel(int x, int y, int w, int h, ENUM_BASE_CORNER corner)
+{
+   if(!ShowDashboardPanel) return;
+   string nm = PRE + "PANEL";
+   if(ObjectFind(0, nm) < 0) ObjectCreate(0, nm, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, nm, OBJPROP_XDISTANCE,  x);
+   ObjectSetInteger(0, nm, OBJPROP_YDISTANCE,  y);
+   ObjectSetInteger(0, nm, OBJPROP_XSIZE,      w);
+   ObjectSetInteger(0, nm, OBJPROP_YSIZE,      h);
+   ObjectSetInteger(0, nm, OBJPROP_CORNER,     corner);
+   ObjectSetInteger(0, nm, OBJPROP_BGCOLOR,    DashBgColor);
+   ObjectSetInteger(0, nm, OBJPROP_BORDER_COLOR, DashBorderColor);
+   ObjectSetInteger(0, nm, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, nm, OBJPROP_WIDTH,      2);
+   ObjectSetInteger(0, nm, OBJPROP_BACK,       false);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, nm, OBJPROP_HIDDEN,     true);
+}
+
+//============================================================
 //  DASHBOARD — TOP LEFT
 //============================================================
 
@@ -620,7 +719,7 @@ void DrawTopLeft()
    string cur  = AccountInfoString(ACCOUNT_CURRENCY);
    color  vc   = clrWhite;
    color  hc   = clrGold;
-   color  gc   = clrGray;
+   color  gc   = clrSilver;
    color  plC  = (totalPL  >= 0) ? clrLimeGreen : clrTomato;
    color  dplC = (dailyPL  >= 0) ? clrLimeGreen : clrTomato;
    color  ddC  = (dd <= 2) ? clrLimeGreen : (dd <= 4) ? clrOrange : clrTomato;
@@ -629,54 +728,73 @@ void DrawTopLeft()
    string str  = bullishStructure ? "BULLISH" : bearishStructure ? "BEARISH" : "NEUTRAL";
    color  strC = bullishStructure ? clrLimeGreen : bearishStructure ? clrTomato : clrGray;
 
-   // Confluence display — green if >= MinConfluence, red otherwise
    int    confShow = lastConfShown;
    string confDir  = lastConfIsLong ? "LONG" : "SHORT";
    bool   canEntry = (confShow >= MinConfluence);
    color  confC    = canEntry ? clrLimeGreen : clrTomato;
-   string confTxt  = StringFormat("Confluence    %s %d/9 %s", confDir, confShow,
+   string confTxt  = StringFormat("Confluence   %s %d/11 %s", confDir, confShow,
                                    canEntry ? "[ENTRY OK]" : "[NO ENTRY]");
 
-   int x1=10, y=10, step=14;
+   int fs     = DashFontSize;
+   int fsBig  = DashFontSize + 2;
+   int fsSm   = DashFontSize - 2;
+   if(fsSm < 7) fsSm = 7;
+   int step   = fs + 6;
+   int x1     = 15;
+   int y      = 15;
+   int panelW = 330;
 
-   Lbl(PRE+"H0",  "Golden Antelier EA v4.0 | XAUUSD M5", x1,y,10,hc,CORNER_LEFT_UPPER); y+=step+4;
-   Lbl(PRE+"H1",  "ACCOUNT INFO",                         x1,y, 8,gc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"S1",  StringFormat("%-14s %s","Balance",     cur+" "+DoubleToString(bal,2)),     x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"S2",  StringFormat("%-14s %s","Equity",      cur+" "+DoubleToString(equ,2)),     x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"S3",  StringFormat("%-14s %s","Margin",      cur+" "+DoubleToString(mar,2)),     x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"S4",  StringFormat("%-14s %s","Free Margin", cur+" "+DoubleToString(freeMar,2)), x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"S5",  StringFormat("%-14s %.1f%%","Margin Lvl",marLvl),                          x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"DD",  StringFormat("%-14s %.2f%%","Drawdown",  dd),                              x1,y,8,ddC,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"TPL", StringFormat("%-14s %s%s %s","Total P/L",(totalPL>=0?"+":""),DoubleToString(totalPL,2),cur), x1,y,8,plC, CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"DPL", StringFormat("%-14s %s%s %s","Daily P/L",(dailyPL>=0?"+":""),DoubleToString(dailyPL,2),cur), x1,y,8,dplC,CORNER_LEFT_UPPER); y+=step;
+   // Draw outline panel first (behind) — estimate height dynamically
+   DrawDashPanel(10, 10, panelW, 490, CORNER_LEFT_UPPER);
 
-   Lbl(PRE+"G1",  "── LOT SIZING ───────────────",   x1,y,7,gc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"CL",  StringFormat("%-14s %.2f lot","Next Lot",curLot),                 x1,y,8,clrYellow,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"OL",  StringFormat("%-14s %.2f","Open Lots",  openLots),                x1,y,8,clrAqua,  CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"DL",  StringFormat("%-14s %.2f","Today Lots", dailyLots),               x1,y,8,clrAqua,  CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"ML",  StringFormat("%-14s %.2f","Month Lots", monthlyLots),             x1,y,8,clrAqua,  CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"H0",  "GOLDEN ANTELIER EA v5.0 | XAUUSD M5",       x1,y,fsBig,hc,CORNER_LEFT_UPPER); y+=step+2;
 
-   Lbl(PRE+"G2",  "── EA STATUS ────────────────",   x1,y,7,gc,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"SS",  StringFormat("%-14s %s","Session",   ses),                        x1,y,8,sesC,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"ST",  StringFormat("%-14s %s","Structure", str),                        x1,y,8,strC,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"WV",  StringFormat("%-14s W%d","Wave",waveCount),                       x1,y,8,clrGold,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"CF",  confTxt,                                                          x1,y,9,confC, CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"CFM", StringFormat("%-14s %d/9 needed","Min Conf",MinConfluence),       x1,y,8,clrSilver,CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"TR",  StringFormat("%-14s %d / %d","Trades",CountOpenTrades(),MaxOpenTrades), x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"H1",  "── ACCOUNT INFO ───────────────",            x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"S1",  StringFormat("%-12s %s","Balance",     cur+" "+DoubleToString(bal,2)),     x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"S2",  StringFormat("%-12s %s","Equity",      cur+" "+DoubleToString(equ,2)),     x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"S3",  StringFormat("%-12s %s","Margin",      cur+" "+DoubleToString(mar,2)),     x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"S4",  StringFormat("%-12s %s","Free Mar",    cur+" "+DoubleToString(freeMar,2)), x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"S5",  StringFormat("%-12s %.1f%%","Margin Lvl",marLvl),                          x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"DD",  StringFormat("%-12s %.2f%%","Drawdown",  dd),                              x1,y,fs,ddC,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"TPL", StringFormat("%-12s %s%s %s","Total P/L",(totalPL>=0?"+":""),DoubleToString(totalPL,2),cur), x1,y,fs,plC, CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"DPL", StringFormat("%-12s %s%s %s","Daily P/L",(dailyPL>=0?"+":""),DoubleToString(dailyPL,2),cur), x1,y,fs,dplC,CORNER_LEFT_UPPER); y+=step;
 
-   // Setup type — tells user whether current/last signal is SCALPING, INTRADAY, or SWING
+   LblF(PRE+"G1",  "── LOT SIZING ────────────────",             x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"CL",  StringFormat("%-12s %.2f lot","Next Lot",curLot),                 x1,y,fs,clrYellow,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"OL",  StringFormat("%-12s %.2f","Open Lots",  openLots),                x1,y,fs,clrAqua,  CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"DL",  StringFormat("%-12s %.2f","Today Lots", dailyLots),               x1,y,fs,clrAqua,  CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"ML",  StringFormat("%-12s %.2f","Month Lots", monthlyLots),             x1,y,fs,clrAqua,  CORNER_LEFT_UPPER); y+=step;
+
+   LblF(PRE+"G2",  "── EA STATUS ─────────────────",             x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"SS",  StringFormat("%-12s %s","Session",   ses),                        x1,y,fs,sesC,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"ST",  StringFormat("%-12s %s","Structure", str),                        x1,y,fs,strC,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"WV",  StringFormat("%-12s W%d","Wave",waveCount),                       x1,y,fs,clrGold,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"CF",  confTxt,                                                          x1,y,fsBig,confC, CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"CFM", StringFormat("%-12s %d/11 needed","Min Conf",MinConfluence),      x1,y,fs,clrSilver,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"TR",  StringFormat("%-12s %d / %d","Trades",CountOpenTrades(),MaxOpenTrades), x1,y,fs,vc,CORNER_LEFT_UPPER); y+=step;
+
+   // Setup type
    color setC = clrWhite;
    if(lastSetupType == "SCALPING") setC = clrDeepSkyBlue;
    else if(lastSetupType == "INTRADAY") setC = clrGold;
    else if(lastSetupType == "SWING")    setC = clrMagenta;
-   Lbl(PRE+"SETUP", StringFormat("%-14s %s","Setup Type", lastSetupType),           x1,y,9,setC, CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"SETINF", lastSetupInfo,                                                 x1,y,7,clrSilver,CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"SETUP", StringFormat("%-12s %s","Setup Type", lastSetupType),           x1,y,fsBig,setC, CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"SETINF", lastSetupInfo,                                                 x1,y,fsSm,clrSilver,CORNER_LEFT_UPPER); y+=step;
 
-   // Logic breakdown (9 dots showing which logics are met for current direction)
-   Lbl(PRE+"G3",  "── 9-LOGIC BREAKDOWN ────────", x1,y,7,gc,CORNER_LEFT_UPPER); y+=step;
-   string logicsTxt = StringFormat("EMA SR PA RSI Stoch BB MACD TL SnD  Dir:%s", confDir);
-   Lbl(PRE+"LX", logicsTxt, x1, y, 7, clrSilver, CORNER_LEFT_UPPER); y+=step;
-   Lbl(PRE+"TS",  TimeToString(TimeCurrent(),TIME_MINUTES), x1,y,7,C'100,100,100',CORNER_LEFT_UPPER);
+   // Logic breakdown — now 11 logics
+   LblF(PRE+"G3",  "── 11-LOGIC BREAKDOWN ─────────", x1,y,fsSm,gc,CORNER_LEFT_UPPER); y+=step;
+   string logicsTxt1 = "EMA SR PA RSI Stoch BB MACD";
+   string logicsTxt2 = StringFormat("TL SnD STL SMC   Dir:%s", confDir);
+   LblF(PRE+"LX1", logicsTxt1, x1, y, fsSm, clrSilver, CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"LX2", logicsTxt2, x1, y, fsSm, clrSilver, CORNER_LEFT_UPPER); y+=step;
+
+   // External indicator status
+   string stlTxt = (handleSmartTL == INVALID_HANDLE) ? "STL: OFFLINE" : (SmartTLSignal()==+1?"STL: BULL":(SmartTLSignal()==-1?"STL: BEAR":"STL: ---"));
+   string smcTxt = (handleSMC     == INVALID_HANDLE) ? "SMC: OFFLINE" : (SMCSignal()    ==+1?"SMC: BULL":(SMCSignal()    ==-1?"SMC: BEAR":"SMC: ---"));
+   color stlC    = (handleSmartTL == INVALID_HANDLE) ? clrGray : (SmartTLSignal()==+1?clrLimeGreen:(SmartTLSignal()==-1?clrTomato:clrSilver));
+   color smcC    = (handleSMC     == INVALID_HANDLE) ? clrGray : (SMCSignal()    ==+1?clrLimeGreen:(SMCSignal()    ==-1?clrTomato:clrSilver));
+   LblF(PRE+"EXT", StringFormat("%s  |  %s", stlTxt, smcTxt), x1, y, fs, stlC == smcC ? stlC : clrYellow, CORNER_LEFT_UPPER); y+=step;
+   LblF(PRE+"TS",  "Updated: " + TimeToString(TimeCurrent(),TIME_MINUTES), x1,y,fsSm,C'120,120,120',CORNER_LEFT_UPPER);
 
    ChartRedraw();
 }
@@ -1090,7 +1208,7 @@ void DrawArrow(bool isBuy, double price, ulong tkt, string setupType, int score)
    if(ObjectFind(0, tnm) < 0) ObjectCreate(0, tnm, OBJ_TEXT, 0, t, price + off);
    ObjectSetInteger(0, tnm, OBJPROP_TIME,  t);
    ObjectSetDouble (0, tnm, OBJPROP_PRICE, price + off);
-   ObjectSetString (0, tnm, OBJPROP_TEXT,  StringFormat("%s %s  %d/9", isBuy?"BUY":"SELL", setupType, score));
+   ObjectSetString (0, tnm, OBJPROP_TEXT,  StringFormat("%s %s  %d/11", isBuy?"BUY":"SELL", setupType, score));
    ObjectSetString (0, tnm, OBJPROP_FONT,  "Arial Bold");
    ObjectSetInteger(0, tnm, OBJPROP_FONTSIZE, 8);
    ObjectSetInteger(0, tnm, OBJPROP_COLOR, isBuy ? BuyArrowColor : SellArrowColor);
@@ -1133,14 +1251,14 @@ void CheckElliottEntry(double ef, double em, double es, double rsi, double atr,
          double slPips = PriceToPips(ask - sl);
          double tpPips = PriceToPips(tp  - ask);
          string stype  = ClassifySetup("EW_Buy", tpPips);
-         Print("EW BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("EW BUY | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"EW_Buy"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(true, ask, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("EW BUY  %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("BUY @%.2f | EW [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("EW BUY  %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | EW [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     ask, stype, score, slPips, tpPips));
          }
       }
@@ -1155,14 +1273,14 @@ void CheckElliottEntry(double ef, double em, double es, double rsi, double atr,
          double slPips = PriceToPips(sl - bid);
          double tpPips = PriceToPips(bid - tp);
          string stype  = ClassifySetup("EW_Sell", tpPips);
-         Print("EW SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("EW SELL | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"EW_Sell"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(false, bid, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("EW SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("SELL @%.2f | EW [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("EW SELL %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | EW [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     bid, stype, score, slPips, tpPips));
          }
       }
@@ -1195,14 +1313,14 @@ void CheckScalpEntry(double ef, double em, double es, double rsi,
          double slPips = PriceToPips(ask - sl);
          double tpPips = PriceToPips(tp  - ask);
          string stype  = ClassifySetup("Scalp_Buy", tpPips);
-         Print("Scalp BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("Scalp BUY | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"Scalp_Buy"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(true, ask, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("Scalp BUY %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("BUY @%.2f | Scalp [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("Scalp BUY %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | Scalp [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     ask, stype, score, slPips, tpPips));
          }
       }
@@ -1217,14 +1335,14 @@ void CheckScalpEntry(double ef, double em, double es, double rsi,
          double slPips = PriceToPips(sl - bid);
          double tpPips = PriceToPips(bid - tp);
          string stype  = ClassifySetup("Scalp_Sell", tpPips);
-         Print("Scalp SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("Scalp SELL | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"Scalp_Sell"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(false, bid, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("Scalp SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("SELL @%.2f | Scalp [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("Scalp SELL %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | Scalp [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     bid, stype, score, slPips, tpPips));
          }
       }
@@ -1254,14 +1372,14 @@ void CheckEMACross(double &ef[], double &em[], double &es[], double rsi, double 
          double slPips = PriceToPips(ask - sl);
          double tpPips = PriceToPips(tp  - ask);
          string stype  = ClassifySetup("EMA_Buy", tpPips);
-         Print("EMA BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("EMA BUY | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"EMA_Buy"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(true, ask, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("EMA BUY  %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("BUY @%.2f | EMA [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("EMA BUY  %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | EMA [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     ask, stype, score, slPips, tpPips));
          }
       }
@@ -1276,14 +1394,14 @@ void CheckEMACross(double &ef[], double &em[], double &es[], double rsi, double 
          double slPips = PriceToPips(sl - bid);
          double tpPips = PriceToPips(bid - tp);
          string stype  = ClassifySetup("EMA_Sell", tpPips);
-         Print("EMA SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         Print("EMA SELL | Score:", score, "/11 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"EMA_Sell"))
          {
-            TrackLots(lot);
+            TrackLots(lot); lastEntryTime = TimeCurrent();
             DrawArrow(false, bid, trade.ResultDeal(), stype, score);
             lastSetupType = stype;
-            lastSetupInfo = StringFormat("EMA SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
-            FireAlert(StringFormat("SELL @%.2f | EMA [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+            lastSetupInfo = StringFormat("EMA SELL %d/11  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | EMA [%s] | Score %d/11 | SL %.1fpip TP %.1fpip",
                                     bid, stype, score, slPips, tpPips));
          }
       }
@@ -1364,9 +1482,23 @@ int OnInit()
    handleBB       = iBands(_Symbol, PERIOD_M5, BB_Period, 0, BB_Dev, PRICE_CLOSE);
    handleMACD     = iMACD(_Symbol, PERIOD_M5, MACD_Fast, MACD_Slow, MACD_Signal, PRICE_CLOSE);
 
+   // External custom indicators — load from MQL5/Indicators/
+   if(UseSmartTL)
+   {
+      handleSmartTL = iCustom(_Symbol, PERIOD_M5, SmartTL_Name);
+      if(handleSmartTL == INVALID_HANDLE)
+         Print("WARN: Smart Auto TrendLine not found. Place '", SmartTL_Name, ".ex5' in MQL5/Indicators/");
+   }
+   if(UseSMC)
+   {
+      handleSMC = iCustom(_Symbol, PERIOD_M5, SMC_Name);
+      if(handleSMC == INVALID_HANDLE)
+         Print("WARN: SMC Analytics not found. Place '", SMC_Name, ".ex5' in MQL5/Indicators/");
+   }
+
    if(handleEMA_Fast==INVALID_HANDLE||handleRSI==INVALID_HANDLE||handleATR==INVALID_HANDLE ||
       handleStoch==INVALID_HANDLE||handleBB==INVALID_HANDLE||handleMACD==INVALID_HANDLE)
-   { Print("ERROR: Indicator init failed"); return INIT_FAILED; }
+   { Print("ERROR: Core indicator init failed"); return INIT_FAILED; }
 
    dailyStartBalance = AccountInfoDouble(ACCOUNT_BALANCE);
    lastDayReset      = TimeCurrent();
@@ -1379,7 +1511,7 @@ int OnInit()
    DrawPLLabels();
 
    Print("Golden Antelier EA v4.0 | Equity: $", AccountInfoDouble(ACCOUNT_EQUITY),
-         " | Lot: ", EquityLot(), " | MinConfluence: ", MinConfluence, "/9 | Pip=", PipSize());
+         " | Lot: ", EquityLot(), " | MinConfluence: ", MinConfluence, "/11 | Pip=", PipSize());
    return INIT_SUCCEEDED;
 }
 
@@ -1396,6 +1528,8 @@ void OnDeinit(const int reason)
    IndicatorRelease(handleStoch);
    IndicatorRelease(handleBB);
    IndicatorRelease(handleMACD);
+   if(handleSmartTL != INVALID_HANDLE) IndicatorRelease(handleSmartTL);
+   if(handleSMC     != INVALID_HANDLE) IndicatorRelease(handleSMC);
    ChartRedraw();
 }
 
@@ -1411,8 +1545,11 @@ void OnTick()
    if(UseTrailingStop) ManageTrailingStop();
 
    datetime cur=iTime(_Symbol,PERIOD_M5,0);
-   if(cur==lastBarTime) return;
+   if(!EntryOnEveryBar && cur==lastBarTime) return;
    lastBarTime=cur;
+
+   // Cooldown check — prevent too-rapid fire
+   if(EntryCooldownSec > 0 && (TimeCurrent() - lastEntryTime) < EntryCooldownSec) return;
 
    ResetDailyBalance();
    if(IsDailyLossExceeded())                  return;

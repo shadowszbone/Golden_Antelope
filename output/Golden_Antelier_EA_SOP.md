@@ -1,224 +1,263 @@
 # Golden Antelier EA — Standard Operating Procedure (SOP)
 
-**Version:** 4.1 (9-Logic Confluence + Wave Cycles + Setup Classifier)
-**Symbol:** XAUUSD (Gold) | **Timeframe:** M5 | **Magic:** 20260128
+**Version:** 5.0 (11-Logic + External Indicators + Frequent Trade Mode)
+**Symbol:** XAUUSD | **Timeframe:** M5 | **Magic:** 20260128
 
 ---
 
-## 1. Tujuan EA
-Golden Antelier EA adalah Expert Advisor automated trading untuk XAUUSD M5. Guna **9 logic indikator confluence**, **auto-trendline** (bounded, tidak panjang), **auto Supply/Demand zone**, visualisasi **3 cycle Elliott Wave** yang lepas, dan classifier **Scalping / Intraday / Swing** untuk setiap signal.
+## 1. Apa Baru di v5.0
+1. **2 indikator luaran** di-integrate via `iCustom()`:
+   - **Smart Auto Trendline** (logic ke-10)
+   - **SMC Analytics MT5** (logic ke-11)
+2. **Total 11 logic confluence** (dari 9)
+3. **Dashboard bold + besar** — font "Arial Bold" size 10 (naik dari 8), ada **outline panel** hitam-emas
+4. **Frequent Trade Mode** default:
+   - `UseSessionFilter = false` (trade 24/7 — no session block)
+   - `MaxOpenTrades = 6` (naik dari 3)
+   - `ScalpTP_Pips = 25` (turun dari 40 — faster close)
+   - `EntryOnEveryBar = true` (entry boleh fire setiap tick, bukan hanya new bar)
+   - `EntryCooldownSec = 60` (safeguard — min 60s between entries)
+   - `MaxSL_Pips = 80` (turun dari 100 — tighter SL = more R:R)
+   - `BreakevenPips = 30` (BE lebih awal)
 
 ---
 
 ## 2. Definisi Pip
-> **1 pip = 0.1 (price units)** untuk XAUUSD.
-> Contoh: 4210.50 - 4200.05 = 10.45 = **104.5 pips**.
-> Semua input `*_Pips` guna definisi ini.
+> **1 pip = 0.1 (price units)** untuk XAUUSD. Contoh: 4210.50 - 4200.05 = 10.45 = **104.5 pips**.
 
 ---
 
-## 3. 9 Logic Confluence
+## 3. Pemasangan External Indicators (WAJIB baca!)
 
-| # | Logic | Bullish (BUY) | Bearish (SELL) |
-|---|-------|---------------|----------------|
-| 1 | EMA Alignment | EMA8 > EMA21 > EMA50 | EMA8 < EMA21 < EMA50 |
-| 2 | Support/Resistance | Price dekat swing low | Price dekat swing high |
-| 3 | Price Action | Pin bar / engulfing bullish | Pin bar / engulfing bearish |
-| 4 | RSI | RSI 35-65 (bullish bias) | RSI 35-65 (bearish bias) |
-| 5 | Stochastic | %K > %D & tak OB, atau < OS | %K < %D & tak OS, atau > OB |
-| 6 | Bollinger Bands | Price dekat lower band | Price dekat upper band |
-| 7 | MACD | MACD main > signal | MACD main < signal |
-| 8 | Trendline (auto, bounded) | Price respect bull TL | Price respect bear TL |
-| 9 | Supply & Demand (auto) | Price masuk demand zone | Price masuk supply zone |
+EA call 2 indikator luaran via `iCustom()`. Sebelum attach EA:
+
+### Step 1: Copy fail .ex5 ke MQL5/Indicators/
+Letak kedua-dua file ni dalam folder:
+```
+<Data Folder MT5>/MQL5/Indicators/
+    ├── Smart Auto TrendLine.ex5
+    └── SMC Analytics MT5.ex5
+```
+Buka Data Folder dari MT5: **File → Open Data Folder**.
+
+### Step 2: Verify nama input
+Dalam EA inputs, pastikan:
+- `SmartTL_Name = "Smart Auto TrendLine"` ← tepat sama dengan nama file (tanpa .ex5)
+- `SMC_Name     = "SMC Analytics MT5"`
+
+Kalau nama fail berbeza (e.g., "Smart Auto TrendLine v2.ex5"), update input param tu.
+
+### Step 3: Tweak Buffer Index (kalau perlu)
+Default anggap:
+- Buffer 0 = bullish signal (BUY arrow / bull line)
+- Buffer 1 = bearish signal (SELL arrow / bear line)
+
+Kalau dashboard tunjuk **"STL: OFFLINE"** atau **"SMC: OFFLINE"** walau fail ada, atau signal sentiasa neutral:
+1. Buka indikator tu secara manual pada chart dulu.
+2. Check "Color" tab — kira berapa buffer dan apa setiap buffer.
+3. Update `SmartTL_BufBull / SmartTL_BufBear / SMC_BufBull / SMC_BufBear` ikut buffer sebenar.
+
+Common buffer layouts:
+| Indicator Type | Buf0 | Buf1 | Buf2 | Buf3 |
+|----------------|------|------|------|------|
+| Arrow signals | Buy arrow | Sell arrow | - | - |
+| Trendline values | Up TL | Down TL | - | - |
+| SMC full | BOS Bull | BOS Bear | OB Bull | OB Bear |
+
+Kalau ragu, `UseSmartTL = false` atau `UseSMC = false` — EA akan fallback ke 9-logic tanpa 2 indikator tu.
+
+---
+
+## 4. 11 Logic Confluence
+
+| # | Logic | Bullish | Bearish |
+|---|-------|---------|---------|
+| 1 | EMA Alignment | EMA8 > 21 > 50 | EMA8 < 21 < 50 |
+| 2 | Support/Resistance | Dekat swing low | Dekat swing high |
+| 3 | Price Action | Pin/engulf bull | Pin/engulf bear |
+| 4 | RSI | 35-65 bullish | 35-65 bearish |
+| 5 | Stochastic | %K>%D & tak OB | %K<%D & tak OS |
+| 6 | Bollinger Bands | Dekat lower | Dekat upper |
+| 7 | MACD | Main > signal | Main < signal |
+| 8 | Auto Trendline | Respect bull TL | Respect bear TL |
+| 9 | Supply & Demand | Masuk demand | Masuk supply |
+| **10** | **Smart Auto Trendline** (iCustom) | Buf bull active | Buf bear active |
+| **11** | **SMC Analytics MT5** (iCustom) | Buf bull active | Buf bear active |
 
 ### Threshold
-- Default `MinConfluence = 5/9`.
-- **≥ 5/9** → Entry OK, dashboard HIJAU. **< 5/9** → NO ENTRY, dashboard MERAH.
+Default `MinConfluence = 5/11` (frequent). **≥5** = hijau [ENTRY OK], **<5** = merah [NO ENTRY].
 
 ---
 
-## 4. Setup Type Classifier (BARU)
+## 5. Dashboard Baru (v5.0)
 
-EA klasifikasi setiap signal / trade kepada **3 kategori** ikut projected TP distance:
+### Visual Upgrade
+- **Font**: Arial Bold, size 10 (configurable via `DashFontSize`)
+- **Outline**: Background hitam gelap + border emas, 2px width
+- **Header**: size +2 (12pt)
+- **Confluence & Setup Type**: highlighted with larger font
+- **External Indicator status**: baris bawah tunjuk `STL: BULL  |  SMC: BEAR`
 
-| Setup Type | TP Distance | Duration Typical | Warna Dashboard |
-|-----------|-------------|-------------------|-----------------|
-| **SCALPING** | ≤ 50 pip | < 30 min | Biru (DeepSkyBlue) |
-| **INTRADAY** | 51 – 150 pip | 1–4 jam | Emas (Gold) |
-| **SWING** | > 150 pip | > 1 hari | Ungu (Magenta) |
+### Fields (top-left, dalam panel)
+```
+┌──────────────────────────────────┐
+│ GOLDEN ANTELIER EA v5.0 | XAUUSD │
+│ ── ACCOUNT INFO ─────────────────│
+│ Balance / Equity / Margin / etc  │
+│ Drawdown / Total P/L / Daily P/L │
+│ ── LOT SIZING ───────────────────│
+│ Next Lot / Open / Today / Month  │
+│ ── EA STATUS ────────────────────│
+│ Session / Structure / Wave       │
+│ Confluence LONG 6/11 [ENTRY OK]  │← besar & highlighted
+│ Min Conf 5/11 needed             │
+│ Trades 2 / 6                     │
+│ Setup Type INTRADAY              │← besar & colored
+│ Preview LONG proj TP 110 pip     │
+│ ── 11-LOGIC BREAKDOWN ───────────│
+│ EMA SR PA RSI Stoch BB MACD      │
+│ TL SnD STL SMC  Dir:LONG         │
+│ STL: BULL  |  SMC: ---           │← external indicators
+│ Updated: 14:32                   │
+└──────────────────────────────────┘
+```
 
-### Rules klasifikasi:
-- Strategy comment mengandungi "Scalp" → **SCALPING**
-- TP ≤ 50 pip → **SCALPING**
-- TP > 150 pip → **SWING**
-- Lain-lain → **INTRADAY**
-
-### Paparan:
-- **Dashboard**: `Setup Type: SCALPING / INTRADAY / SWING` + info detail (score, TP, SL pip)
-- **Chart**: Arrow entry + text label `BUY SCALPING 6/9`
-- **Alert popup**: `BUY @4210.55 | EW [INTRADAY] | Score 6/9 | SL 80.0pip TP 125.0pip`
-
-### Preview Mode
-Bila **tiada trade open**, dashboard tunjuk **projected setup type** berdasarkan ATR semasa:
-`Preview LONG proj TP 120 pip (ATR 12.50)` — membolehkan trader plan sebelum entry fire.
-
----
-
-## 5. Strategy Engine (3 Strategi)
-
-| Strategi | Comment | TP Method | Typical Setup |
-|----------|---------|-----------|---------------|
-| Elliott Wave | `EW_Buy/EW_Sell` | ATR × 2.5 | INTRADAY / SWING |
-| Scalp | `Scalp_Buy/Scalp_Sell` | Fixed 40 pip | SCALPING |
-| EMA Cross | `EMA_Buy/EMA_Sell` | ATR × 2.5 | INTRADAY |
-
-Semua wajib lulus filter confluence ≥ 5/9.
+Boleh off panel outline: `ShowDashboardPanel = false`.
 
 ---
 
-## 6. Visual Markers Pada Chart (BARU)
+## 6. Frequent Trading Config
 
-| Object | Warna | Kegunaan |
-|--------|-------|----------|
-| **Bull Trendline** (bounded, +12 bars) | Lime | Connect 2 ascending swing lows (tak extend infinite lagi) |
-| **Bear Trendline** (bounded, +12 bars) | Tomato | Connect 2 descending swing highs |
-| **Demand Zone** | SeaGreen rectangle | Auto-detected base zone |
-| **Supply Zone** | FireBrick rectangle | Auto-detected base zone |
-| **Wave Cycle Lines** (past 3 cycles) | Dark Orchid dotted | Zigzag labelled W1 W2 W3 W4 W5 WA WB WC |
-| **Wave Labels (current cycle)** | Yellow | W1-W5 / A-B-C terbaharu |
-| **Wave Labels (older cycles)** | Dark Orchid | Cycle-2 & Cycle-3 |
-| **Entry Line** | DodgerBlue (BUY) / Orange (SELL) | HLINE pada open price |
-| **Entry Text** | Green/Red ikut P/L | `ENTRY BUY 0.02  INTRADAY 120 pip  P/L: +15.50 USD` |
-| **SL Line** (BARU) | Red dashed | HLINE pada SL price |
-| **SL Text** (BARU) | Red | `SL 4200.10 (-85 pip)` |
-| **BUY Arrow** | Lime ▲ | Entry signal BUY |
-| **SELL Arrow** | Red ▼ | Entry signal SELL |
-| **Arrow Text** | Ikut warna arrow | `BUY SCALPING 6/9` |
+| Setting | v4.1 | v5.0 | Impact |
+|---------|------|------|--------|
+| UseSessionFilter | true | **false** | 24/7 trading |
+| MaxOpenTrades | 3 | **6** | 2x more positions |
+| MinConfluence | 5/9 | **5/11** | ~45% threshold |
+| ScalpTP_Pips | 40 | **25** | Faster close |
+| MaxSL_Pips | 100 | **80** | Better R:R |
+| BreakevenPips | 50 | **30** | Lock profit earlier |
+| EntryOnEveryBar | N/A | **true** | Tick-based, not bar-close |
+| EntryCooldownSec | N/A | **60** | Throttle to prevent spam |
 
----
+Expected: **8-20 trades/day** pada market aktif (London/NY overlap).
 
-## 7. Elliott Wave Cycles (BARU)
+### Kalau nak lagi kerap:
+- Turunkan `MinConfluence` ke 4
+- Turunkan `EntryCooldownSec` ke 30
+- Naikkan `MaxOpenTrades` ke 8
+- Set `SmartTL` + `SMC` ke `UseSmartTL = false` (kurangkan strict filter) — tapi tidak recommended
 
-- EA scan sampai **400 bars** belakang, detect pivot points (lookback 4 bars).
-- Draw zigzag line **dotted dark orchid** antara pivot berturutan.
-- Label setiap pivot: **W1 → W2 → W3 → W4 → W5 → WA → WB → WC** (8 points per cycle).
-- Tunjuk **3 cycles lepas** (~24 pivot points).
-- **Cycle terbaharu** label warna **kuning** (senang nampak).
-- **Cycle lebih lama** label warna **ungu**.
-
-> Guna untuk forward-project: kalau current position Wave 2 end, possibility impulse Wave 3 pending.
+### Kalau nak kurangkan (kualiti):
+- Naikkan `MinConfluence` ke 7/11
+- Enable session filter balik
 
 ---
 
-## 8. Risk Management
+## 7. Setup Type Classifier (dari v4.1)
+
+| Type | TP Range | Duration | Color |
+|------|----------|----------|-------|
+| SCALPING | ≤ 50 pip | < 30 min | Biru |
+| INTRADAY | 51-150 pip | 1-4 jam | Emas |
+| SWING | > 150 pip | > 1 hari | Magenta |
+
+Preview mode ditunjuk dalam dashboard bila tiada trade open (projected dari ATR).
+
+---
+
+## 8. Visual Markers (semua kekal dari v4.1)
+
+- **Trendline bounded** (+12 bars, tak infinite)
+- **Elliott Wave Cycles** (3 cycles belakang, W1-W5/A-B-C)
+- **Entry line** (biru/orange) + **SL line** (merah dashed) + text pip
+- **Arrow Buy/Sell** + text label `BUY INTRADAY 6/11`
+- **Demand/Supply zones** (auto)
+
+---
+
+## 9. Risk Management
 
 | Parameter | Default | Purpose |
 |-----------|---------|---------|
-| `MaxDailyLossPct` | 5.0% | Stop trading jika daily DD ≥ 5% |
-| `MaxOpenTrades` | 3 | Limit position serentak |
-| `MaxSL_Pips` | 100 pip | Hard cap SL |
-| `BreakevenPips` | 50 pip | Move SL ke BE |
-| `TrailingPips` | 80 pip | Trail distance |
-| `TrailingStep` | 30 pip | Trail step |
+| MaxDailyLossPct | 5% | Stop trading jika DD ≥ 5% |
+| MaxOpenTrades | 6 | Limit position serentak |
+| MaxSL_Pips | 80 | Hard cap SL |
+| BreakevenPips | 30 | Move SL ke BE |
+| TrailingPips | 60 | Trail distance |
+| TrailingStep | 20 | Trail step |
 
-### 3-Phase Trade Management
-- **Phase 1**: Entry — SL kat S/R + 10 pip buffer (cap 100 pip)
-- **Phase 2**: Profit ≥ 50 pip → SL move ke BE + 0.5 pip
-- **Phase 3**: Setiap +30 pip → trail SL 80 pip
-
----
-
-## 9. Equity-Based Lot
-
-| Equity (USD) | Lot |
-|--------------|-----|
-| < 500 | 0.01 |
-| 500 – 899 | 0.01 |
-| 900 – 1299 | 0.02 |
-| 1300 – 1699 | 0.03 |
-| Tambah 0.01 setiap +$400 | Max 0.15 |
+### 3-Phase Management
+- Phase 1: Entry — SL kat S/R + 8 pip
+- Phase 2: Profit ≥ 30 pip → SL ke BE
+- Phase 3: Setiap +20 pip → trail 60 pip
 
 ---
 
-## 10. Dashboard Fields
+## 10. Alert System
 
-**Top-Left:**
-- Account (Balance, Equity, Margin, Free Margin, Margin Level, Drawdown, Total/Daily P/L)
-- Lot Sizing (Next Lot, Open/Today/Month Lots)
-- EA Status (Session, Structure, Wave, **Confluence X/9 (HIJAU/MERAH)**, Min Conf, Trades)
-- **Setup Type** (SCALPING / INTRADAY / SWING) + detail line
-- 9-Logic Breakdown
-
-**Bottom-Left:**
-- Candle Timer (countdown next M5)
-- USD High Impact News (2 next events)
+- **Popup**: `[Golden Antelier] BUY @4210.55 | EW [INTRADAY] | Score 7/11 | SL 65pip TP 120pip`
+- **Sound**: `alert.wav`
+- **Arrow**: chart marker + label setup type + score
 
 ---
 
-## 11. Alert & Arrow Signal
+## 11. Install Checklist
 
-Setiap entry:
-1. **Popup alert**: `[Golden Antelier] BUY @4210.55 | EW [INTRADAY] | Score 6/9 | SL 80.0pip TP 125.0pip`
-2. **Sound**: `alert.wav`
-3. **Arrow** pada chart (lime ▲ / red ▼) + text label `BUY INTRADAY 6/9`
-4. **Print log** di tab "Experts"
-
----
-
-## 12. Input Parameters Penting
-
-| Group | Key Inputs |
-|-------|-----------|
-| Confluence | `MinConfluence = 5` |
-| Trendline | `TL_SwingLookback = 30`, `TL_ExtendBars = 12` (kawal panjang TL) |
-| Elliott Wave Visual | `ShowWaveCycles = true`, `WaveCycles = 3`, `Wave_PivotLookback = 4` |
-| SnD | `SnD_Impulse_Pips = 50`, `SnD_Buffer_Pips = 15` |
-| Alert | `EnableAlertPopup`, `EnableAlertSound`, `AlertSoundFile = "alert.wav"` |
-
----
-
-## 13. Install & Run
-
-1. Copy `Golden_Antelier_EA.mq5` ke `MQL5/Experts/`.
-2. MetaEditor → tekan **F7** untuk compile. Target: **0 errors, 0 warnings**.
-3. Buka chart **XAUUSD M5**.
-4. Drag EA ke chart. Enable AutoTrading (smiley face hijau).
-5. Adjust inputs jika perlu. Tekan OK.
-
----
-
-## 14. Pre-Flight Checklist
-
-- [ ] Symbol XAUUSD (atau variant)
-- [ ] TF M5
-- [ ] Spread < 50 points
-- [ ] Min equity $100
+- [ ] 2 file .ex5 (Smart Auto TrendLine, SMC Analytics MT5) dalam `MQL5/Indicators/`
+- [ ] EA `Golden_Antelier_EA.mq5` dalam `MQL5/Experts/`
+- [ ] Compile EA: MetaEditor F7 → 0 errors, 0 warnings
+- [ ] Chart XAUUSD M5
 - [ ] AutoTrading ON
-- [ ] News calendar updated dalam `LoadNews()`
-- [ ] Sound file `alert.wav` ada di `MQL5/Files/Sounds/`
-- [ ] Backtest 3 bulan dulu
+- [ ] Dashboard tunjuk `STL: BULL/BEAR/---` dan `SMC: ...` (bukan OFFLINE)
+- [ ] Backtest 1 bulan dulu (Strategy Tester dengan "Every tick based on real ticks")
 
 ---
 
-## 15. Troubleshooting
+## 12. Troubleshooting
 
 | Issue | Fix |
 |-------|-----|
-| Trendline masih panjang | Kurangkan `TL_ExtendBars` ke 5 |
-| Wave cycles bersepah | Naikkan `Wave_PivotLookback` ke 6 |
-| Setup type sentiasa SCALPING | Naikkan `ATR_TP_Multi` ke 3.5 |
-| Entry kerap tapi loss | Naikkan `MinConfluence` ke 6 |
-| Trade terlalu jarang | Turunkan `MinConfluence` ke 4, enable Asian |
+| STL/SMC: OFFLINE | Check file name exact, dalam `MQL5/Indicators/`, restart MT5 |
+| Signal wrong direction | Swap `BufBull` ↔ `BufBear` input |
+| Confluence sentiasa 0/11 | Disable Smart TL + SMC dulu, verify 9-logic naik baru enable |
+| Terlalu kerap (spam) | Naikkan `EntryCooldownSec` ke 120 |
+| Terlalu jarang | Turunkan `MinConfluence` ke 4 |
+| Broker reject order | Lower deviation, check spread (< 80 points) |
+| Dashboard keluar screen | Turunkan `DashFontSize` ke 9 |
 
 ---
 
-## 16. Performance Tuning
+## 13. Performance Expectations
 
-**Frequent Trading:** `MinConfluence=4`, `TradeAsianSession=true`, `ScalpMode=true`, `MaxOpenTrades=5`, `SwingLookback=10`
-**Selective (Quality):** `MinConfluence=7`, `ScalpMode=false`, `MaxOpenTrades=1`, `UsePAFilter=true`
+| Mode | Trades/Day | Win Rate Target | R:R Avg |
+|------|------------|-----------------|---------|
+| Frequent (default v5.0) | 8-20 | 50-55% | 1:1.5 |
+| Selective (MinConf 7) | 3-6 | 60-65% | 1:2 |
+| Scalp-only | 15-30 | 55-60% | 1:1 |
+
+> Disclaimer: past performance ≠ future result. Always backtest & forward demo.
 
 ---
 
-**END OF EA SOP v4.1**
+## 14. Input Parameters Quick Reference
 
-*Trading XAUUSD bawa risiko tinggi. Backtest & demo dulu. Past performance ≠ future result.*
+**External Indicators:**
+- `UseSmartTL / UseSMC` — on/off per indicator
+- `SmartTL_Name / SMC_Name` — exact filename
+- `SmartTL_BufBull / BufBear` — buffer indices
+- `SMC_BufBull / BufBear` — same
+
+**Confluence:**
+- `MinConfluence = 5` (out of 11)
+- `EntryCooldownSec = 60`
+- `EntryOnEveryBar = true`
+
+**Dashboard:**
+- `ShowDashboardPanel = true`
+- `DashBgColor`, `DashBorderColor`, `DashFont`, `DashFontSize`
+
+---
+
+**END OF EA SOP v5.0**
+
+*Trading XAUUSD bawa risiko tinggi. Backtest + demo WAJIB sebelum live.*

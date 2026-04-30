@@ -57,4 +57,10 @@ Review existing MQL5 EA `GoldWaveStructure_EA.mq5` and:
 - [x] v4.1: Elliott Wave cycle visualization (3 past cycles with W1-W5/A-B-C labels)
 - [x] v4.1: Setup Type classifier (SCALPING/INTRADAY/SWING) on dashboard, arrow, and alert
 - [x] v4.1: Preview setup type shown when no trade open (ATR-based)
+- [x] v5.0: Smart Auto Trendline + SMC Analytics via iCustom (logic #10 & #11)
+- [x] v5.0: 11-logic confluence (was 9)
+- [x] v5.0: Bold + larger dashboard font (Arial Bold 10pt default) with outline panel
+- [x] v5.0: Frequent trade mode — session filter off, cooldown 60s, more open trades, tick entry
+- [x] v5.0: External indicator status line on dashboard (STL/SMC bull/bear/offline)
 - [ ] User to compile in MetaEditor F7 (no MQL5 compiler in sandbox)
+- [ ] User to place 2 .ex5 indicators in MQL5/Indicators/ before attach EA
