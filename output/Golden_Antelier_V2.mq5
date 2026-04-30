@@ -646,6 +646,9 @@ int ConfluenceScore(bool isLong, double ef, double em, double es,
 void ApplyChartStyle()
 {
    if(HideGridLines) ChartSetInteger(0, CHART_SHOW_GRID, false);
+   // v6.0: Hide MT5 default "Expert Name" label at top-right
+   ChartSetInteger(0, CHART_SHOW_OHLC, true);
+   ChartSetInteger(0, CHART_SHOW_ONE_CLICK, false);
    if(CustomCandleColor)
    {
       ChartSetInteger(0, CHART_COLOR_CHART_UP,    BullCandleColor);
@@ -655,6 +658,42 @@ void ApplyChartStyle()
       ChartSetInteger(0, CHART_COLOR_CHART_LINE,  clrGray);
    }
    ChartRedraw();
+}
+
+//============================================================
+//  HIDE EMBEDDED INDICATOR LABELS (top-right noise from ATL)
+//  Adaptive Trend Lines draws its own OBJ_LABEL info panel —
+//  we delete any non-EA label at CORNER_RIGHT_UPPER to clean up.
+//============================================================
+
+void CleanupExternalLabels()
+{
+   int total = ObjectsTotal(0, 0, OBJ_LABEL);
+   for(int i = total - 1; i >= 0; i--)
+   {
+      string nm = ObjectName(0, i, 0, OBJ_LABEL);
+      if(nm == "") continue;
+      // Skip our own dashboard labels
+      if(StringFind(nm, PRE) == 0) continue;
+      long corner = ObjectGetInteger(0, nm, OBJPROP_CORNER);
+      // Delete anything docked to the right side (ATL labels live there)
+      if(corner == CORNER_RIGHT_UPPER || corner == CORNER_RIGHT_LOWER)
+      {
+         ObjectDelete(0, nm);
+         continue;
+      }
+      // Also purge labels matching known ATL keywords
+      string txt = ObjectGetString(0, nm, OBJPROP_TEXT);
+      if(StringFind(txt, "Trendline ") >= 0 ||
+         StringFind(txt, "lr angle")   >= 0 ||
+         StringFind(txt, "lr accel")   >= 0 ||
+         StringFind(txt, "lr stddev")  >= 0 ||
+         StringFind(txt, "TLH")        == 0 ||
+         StringFind(txt, "TLL")        == 0)
+      {
+         ObjectDelete(0, nm);
+      }
+   }
 }
 
 //============================================================
@@ -1524,6 +1563,7 @@ int OnInit()
 
    ApplyChartStyle();
    LoadNews();
+   CleanupExternalLabels();
    DrawTopLeft();
    DrawBottomLeft();
    DrawPLLabels();
@@ -1560,6 +1600,7 @@ void OnTick()
    DrawTopLeft();
    DrawBottomLeft();
    DrawPLLabels();
+   CleanupExternalLabels();
    if(UseTrailingStop) ManageTrailingStop();
 
    datetime cur=iTime(_Symbol,PERIOD_M5,0);
