@@ -539,7 +539,7 @@ void DrawSnDZones()
 int ReadBuffer01Signal(int handle, int bufBull, int bufBear)
 {
    if(handle == INVALID_HANDLE) return 0;
-   double bull[1], bear[1];
+   double bull[], bear[];
    ArraySetAsSeries(bull, true); ArraySetAsSeries(bear, true);
    bool okB = (CopyBuffer(handle, bufBull, 0, 1, bull) == 1);
    bool okS = (CopyBuffer(handle, bufBear, 0, 1, bear) == 1);
