@@ -5,12 +5,17 @@
 
 ---
 
-## 1. Apa Baru di V2 (v6.0)
-1. **Rename brand** → "Golden Antelier V2" (EA, dashboard, coding, SOP)
-2. **Indicator embedded** via `#resource` directive — setelah compile, **ko tak perlu install indicator dalam Indicators/**. Semua bundled dalam 1 fail `.ex5` EA.
-3. **Ganti Smart Auto Trendline → Adaptive Trend Lines** (fail ko bagi)
-4. **Candle colors swap:** BULL = **BIRU** (DodgerBlue), BEAR = **MERAH**
-5. Semua fitur v5.0 kekal: dashboard bold+outline, frequent mode, 11-logic, setup classifier, wave cycles, entry+SL lines, arrow+alert
+## 1. Apa Baru di V2 (v6.1)
+1. **Wave label tanpa "W" prefix** — just `1, 2, 3, 4, 5, A, B, C` (bukan W1, W2, WA...)
+2. **Dashboard font uniform 9pt** — top-left dan bottom-left semua same size
+3. **Entry line lebih prominent** — thickness 2px (biru BUY / orange SELL)
+4. **SL line lebih prominent** — thickness 2px (merah dashed)
+5. **Live P/L label di HUJUNG KANAN Entry line** — auto-update setiap tick, hijau kalau profit, merah kalau loss
+6. Indicator embedded via `#resource` (no separate install after compile)
+7. Ganti Smart Auto Trendline → Adaptive Trend Lines
+8. Candle: BULL = BIRU, BEAR = MERAH
+9. External indicator labels auto-cleaned (top-right clean)
+10. Semua fitur v5.0 kekal: 11-logic, frequent mode, outline panel, setup classifier, wave cycles
 
 ---
 
@@ -178,19 +183,22 @@ Expected: **8-20 trades/day**.
 
 ---
 
-## 11. Visual Markers (kekal dari v4.1)
+## 11. Visual Markers (v6.1 update)
 
-| Object | Color | Meaning |
-|--------|-------|---------|
-| Bull Trendline (bounded) | Lime | Ascending swing lows |
-| Bear Trendline (bounded) | Tomato | Descending swing highs |
-| Demand Zone | SeaGreen | Built-in auto |
-| Supply Zone | FireBrick | Built-in auto |
-| Wave Cycles (3 past) | Dark Orchid dots | W1-W5 A-B-C |
-| Entry Line | DodgerBlue/Orange | HLINE at open |
-| SL Line | Red dashed | HLINE at SL |
-| Arrow BUY/SELL | Lime/Red | Entry marker |
-| Arrow Label | Color match | `BUY INTRADAY 6/11` |
+| Object | Color | Width | Meaning |
+|--------|-------|-------|---------|
+| Bull Trendline (bounded) | Lime | 2px | Ascending swing lows |
+| Bear Trendline (bounded) | Tomato | 2px | Descending swing highs |
+| Demand Zone | SeaGreen | - | Built-in auto |
+| Supply Zone | FireBrick | - | Built-in auto |
+| Wave Cycles (3 past) | Dark Orchid dots | 1px | Labels: **1, 2, 3, 4, 5, A, B, C** (no W prefix) |
+| **Entry Line** | DodgerBlue (BUY) / Orange (SELL) | **2px** | HLINE at open price |
+| **Entry Info Label** (left) | Blue/Orange | - | `BUY 0.02  INTRADAY  TP 120 pip` |
+| **Live P/L Label** (**right edge**) | Lime if profit / Tomato if loss | - | `P/L: +15.50 GBP` — update every tick |
+| **SL Line** | Red dashed | **2px** | HLINE at SL price |
+| **SL Text** (left) | Red | - | `SL 4200.10 (-65 pip)` |
+| Arrow BUY/SELL | Lime/Red | - | Entry marker on chart |
+| Arrow Label | Match arrow | - | `BUY INTRADAY 6/11` |
 
 ---
 
@@ -255,7 +263,7 @@ Setiap entry:
 - `EntryCooldownSec = 60`
 
 **Dashboard:**
-- `DashFont = "Arial Bold"`, `DashFontSize = 10`
+- `DashFont = "Arial Bold"`, `DashFontSize = 9` (v6.1 uniform)
 - `ShowDashboardPanel`, `DashBgColor`, `DashBorderColor`
 
 ---

@@ -172,7 +172,7 @@ Logic met:
 
 H4 bias:         BULL / BEAR / RANGE
 Session:         Asian / London / NY
-Wave pos:        W1/W2/W3/W4/W5/A/B/C
+Wave pos:        1/2/3/4/5/A/B/C    (simple notation, no W prefix)
 
 Result:          WIN +__pip / LOSS -__pip / BE
 Hold time:       ___ min

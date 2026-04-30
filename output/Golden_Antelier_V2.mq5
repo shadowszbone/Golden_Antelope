@@ -151,7 +151,7 @@ input bool     ShowDashboardPanel = true;
 input color    DashBgColor        = C'18,18,25';
 input color    DashBorderColor    = clrGold;
 input string   DashFont           = "Arial Bold";
-input int      DashFontSize       = 10;
+input int      DashFontSize       = 9;      // v6.1: uniform 9pt across dashboard
 
 input group "=== CANDLE COLORS ==="
 input bool     CustomCandleColor  = true;
@@ -792,10 +792,9 @@ void DrawTopLeft()
    string confTxt  = StringFormat("Confluence   %s %d/11 %s", confDir, confShow,
                                    canEntry ? "[ENTRY OK]" : "[NO ENTRY]");
 
-   int fs     = DashFontSize;
-   int fsBig  = DashFontSize + 2;
-   int fsSm   = DashFontSize - 2;
-   if(fsSm < 7) fsSm = 7;
+   int fs     = DashFontSize;   // v6.1: uniform size
+   int fsBig  = DashFontSize;
+   int fsSm   = DashFontSize;
    int step   = fs + 6;
    int x1     = 15;
    int y      = 15;
@@ -862,18 +861,19 @@ void DrawTopLeft()
 
 void DrawBottomLeft()
 {
+   int fs = DashFontSize; // v6.1: uniform 9pt
    if(ShowCandleTimer)
    {
       datetime nextBar  = iTime(_Symbol,PERIOD_M5,0) + PeriodSeconds(PERIOD_M5);
       int      secsLeft = (int)(nextBar - TimeCurrent());
       if(secsLeft < 0) secsLeft = 0;
       int m = secsLeft / 60, s = secsLeft % 60;
-      Lbl(PRE+"BL0", "── CANDLE TIMER ────────────", 10, 60, 7, clrGray,    CORNER_LEFT_LOWER);
-      Lbl(PRE+"BL1", StringFormat("Next Candle  %02d:%02d", m, s), 10, 46, 9, clrYellow, CORNER_LEFT_LOWER);
+      LblF(PRE+"BL0", "── CANDLE TIMER ──────────", 10, 60, fs, clrSilver,  CORNER_LEFT_LOWER);
+      LblF(PRE+"BL1", StringFormat("Next Candle  %02d:%02d", m, s), 10, 46, fs, clrYellow, CORNER_LEFT_LOWER);
    }
    if(ShowNewsPanel)
    {
-      Lbl(PRE+"NW0", "── USD HIGH IMPACT NEWS ────", 10, 30, 7, clrGray, CORNER_LEFT_LOWER);
+      LblF(PRE+"NW0", "── USD HIGH IMPACT NEWS ──", 10, 30, fs, clrSilver, CORNER_LEFT_LOWER);
       datetime now = TimeCurrent(); int shown = 0;
       for(int i = 0; i < newsCnt && shown < 2; i++)
       {
@@ -882,10 +882,10 @@ void DrawBottomLeft()
          string ln; color nc;
          if(diff < 60) { ln = StringFormat("! %-14s in %dm", newsArr[i].title, diff); nc = (diff <= NewsBufferMins) ? clrTomato : clrOrange; }
          else          { ln = StringFormat("  %-14s %s", newsArr[i].title, TimeToString(newsArr[i].eventTime, TIME_DATE|TIME_MINUTES)); nc = clrSilver; }
-         Lbl(PRE+"NW"+IntegerToString(shown+1), ln, 10, 16-(shown*14), 8, nc, CORNER_LEFT_LOWER);
+         LblF(PRE+"NW"+IntegerToString(shown+1), ln, 10, 16-(shown*14), fs, nc, CORNER_LEFT_LOWER);
          shown++;
       }
-      if(shown == 0) Lbl(PRE+"NW1", "  No high impact news (4h)", 10, 16, 8, clrLimeGreen, CORNER_LEFT_LOWER);
+      if(shown == 0) LblF(PRE+"NW1", "  No high impact news (4h)", 10, 16, fs, clrLimeGreen, CORNER_LEFT_LOWER);
    }
    ChartRedraw();
 }
@@ -897,11 +897,12 @@ void DrawBottomLeft()
 void DrawPLLabels()
 {
    if(!ShowPLOnChart) return;
+   // Clean all position-related objects each pass (we redraw fresh)
    for(int k = ObjectsTotal(0)-1; k >= 0; k--)
    { string nm = ObjectName(0,k);
-     if(StringFind(nm, PRE+"PL_")  >= 0 || StringFind(nm, PRE+"LN_")  >= 0 ||
-        StringFind(nm, PRE+"SL_")  >= 0 || StringFind(nm, PRE+"SLT_") >= 0 ||
-        StringFind(nm, PRE+"ENT_") >= 0)
+     if(StringFind(nm, PRE+"PL_")    >= 0 || StringFind(nm, PRE+"LN_")   >= 0 ||
+        StringFind(nm, PRE+"SL_")    >= 0 || StringFind(nm, PRE+"SLT_")  >= 0 ||
+        StringFind(nm, PRE+"ENT_")   >= 0 || StringFind(nm, PRE+"PLTAG_")>= 0)
         ObjectDelete(0, nm); }
 
    for(int i = PositionsTotal()-1; i >= 0; i--)
@@ -915,43 +916,60 @@ void DrawPLLabels()
       double lots  = posInfo.Volume();
       bool   isBuy = (posInfo.PositionType() == POSITION_TYPE_BUY);
       color  plC   = (pl >= 0) ? clrLimeGreen : clrTomato;
+      color  entC  = isBuy ? clrDodgerBlue : clrOrange;
       string cur   = AccountInfoString(ACCOUNT_CURRENCY);
 
-      // Derive setup type from current trade: use comment pattern
-      string cmt = posInfo.Comment();
-      double tpPr = posInfo.TakeProfit();
+      // Derive setup type from current trade
+      string cmt    = posInfo.Comment();
+      double tpPr   = posInfo.TakeProfit();
       double tpPips = (tpPr > 0) ? MathAbs(tpPr - op) / PipSize() : 0;
-      string stype = ClassifySetup(cmt, tpPips);
+      string stype  = ClassifySetup(cmt, tpPips);
 
-      string txt   = StringFormat("ENTRY %s %.2f  %s %d pip  |  P/L: %s%.2f %s",
-                                  isBuy?"BUY":"SELL", lots, stype, (int)tpPips,
-                                  (pl>=0?"+":""), pl, cur);
-
-      // ENTRY line (solid dashed at open price)
+      // ---------- ENTRY LINE (horizontal, thicker, visible) ----------
       string lnName = PRE+"LN_"+IntegerToString((int)tkt);
       if(ObjectFind(0,lnName) < 0) ObjectCreate(0, lnName, OBJ_HLINE, 0, 0, op);
       ObjectSetDouble(0,  lnName, OBJPROP_PRICE,      op);
-      ObjectSetInteger(0, lnName, OBJPROP_COLOR,      isBuy ? clrDodgerBlue : clrOrange);
+      ObjectSetInteger(0, lnName, OBJPROP_COLOR,      entC);
       ObjectSetInteger(0, lnName, OBJPROP_STYLE,      STYLE_SOLID);
-      ObjectSetInteger(0, lnName, OBJPROP_WIDTH,      1);
+      ObjectSetInteger(0, lnName, OBJPROP_WIDTH,      2);
       ObjectSetInteger(0, lnName, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, lnName, OBJPROP_HIDDEN,     true);
+      ObjectSetInteger(0, lnName, OBJPROP_BACK,       false);
 
-      // ENTRY label text (near right side)
-      string    entName   = PRE+"ENT_"+IntegerToString((int)tkt);
-      datetime  labelTime = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 3;
-      if(ObjectFind(0,entName) < 0) ObjectCreate(0, entName, OBJ_TEXT, 0, labelTime, op);
-      ObjectSetInteger(0, entName, OBJPROP_TIME,       labelTime);
-      ObjectSetDouble(0,  entName, OBJPROP_PRICE,      op);
-      ObjectSetString(0,  entName, OBJPROP_TEXT,       txt);
-      ObjectSetInteger(0, entName, OBJPROP_COLOR,      plC);
-      ObjectSetInteger(0, entName, OBJPROP_FONTSIZE,   8);
-      ObjectSetString(0,  entName, OBJPROP_FONT,       "Courier New");
-      ObjectSetInteger(0, entName, OBJPROP_ANCHOR,     ANCHOR_LEFT);
-      ObjectSetInteger(0, entName, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, entName, OBJPROP_HIDDEN,     true);
+      // ---------- ENTRY INFO label (near candle, left side) ----------
+      string   entName   = PRE+"ENT_"+IntegerToString((int)tkt);
+      datetime leftTime  = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 3;
+      string   infoTxt   = StringFormat("%s %.2f  %s  TP %d pip",
+                                         isBuy?"BUY":"SELL", lots, stype, (int)tpPips);
+      if(ObjectFind(0,entName) < 0) ObjectCreate(0, entName, OBJ_TEXT, 0, leftTime, op);
+      ObjectSetInteger(0, entName, OBJPROP_TIME,      leftTime);
+      ObjectSetDouble(0,  entName, OBJPROP_PRICE,     op);
+      ObjectSetString(0,  entName, OBJPROP_TEXT,      infoTxt);
+      ObjectSetInteger(0, entName, OBJPROP_COLOR,     entC);
+      ObjectSetInteger(0, entName, OBJPROP_FONTSIZE,  DashFontSize);
+      ObjectSetString(0,  entName, OBJPROP_FONT,      DashFont);
+      ObjectSetInteger(0, entName, OBJPROP_ANCHOR,    ANCHOR_LEFT);
+      ObjectSetInteger(0, entName, OBJPROP_SELECTABLE,false);
+      ObjectSetInteger(0, entName, OBJPROP_HIDDEN,    true);
 
-      // SL line (red horizontal)
+      // ---------- LIVE P/L label at FAR RIGHT of entry line ----------
+      // Place at current bar + 30 bars so it appears at chart right edge.
+      string   plTag    = PRE+"PLTAG_"+IntegerToString((int)tkt);
+      datetime rightTime= iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 30;
+      string   plTxt    = StringFormat(" P/L: %s%.2f %s ",
+                                        (pl>=0?"+":""), pl, cur);
+      if(ObjectFind(0,plTag) < 0) ObjectCreate(0, plTag, OBJ_TEXT, 0, rightTime, op);
+      ObjectSetInteger(0, plTag, OBJPROP_TIME,      rightTime);
+      ObjectSetDouble(0,  plTag, OBJPROP_PRICE,     op);
+      ObjectSetString(0,  plTag, OBJPROP_TEXT,      plTxt);
+      ObjectSetInteger(0, plTag, OBJPROP_COLOR,     plC);
+      ObjectSetInteger(0, plTag, OBJPROP_FONTSIZE,  DashFontSize + 1);
+      ObjectSetString(0,  plTag, OBJPROP_FONT,      DashFont);
+      ObjectSetInteger(0, plTag, OBJPROP_ANCHOR,    ANCHOR_RIGHT);
+      ObjectSetInteger(0, plTag, OBJPROP_SELECTABLE,false);
+      ObjectSetInteger(0, plTag, OBJPROP_HIDDEN,    true);
+
+      // ---------- SL LINE (red dashed) ----------
       if(slpr > 0)
       {
          string slName = PRE+"SL_"+IntegerToString((int)tkt);
@@ -959,28 +977,27 @@ void DrawPLLabels()
          ObjectSetDouble(0,  slName, OBJPROP_PRICE,      slpr);
          ObjectSetInteger(0, slName, OBJPROP_COLOR,      clrRed);
          ObjectSetInteger(0, slName, OBJPROP_STYLE,      STYLE_DASH);
-         ObjectSetInteger(0, slName, OBJPROP_WIDTH,      1);
+         ObjectSetInteger(0, slName, OBJPROP_WIDTH,      2);
          ObjectSetInteger(0, slName, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, slName, OBJPROP_HIDDEN,     true);
 
-         // SL text label
          double slPips = MathAbs(op - slpr) / PipSize();
-         string slTxt  = StringFormat("SL  %.2f   (-%d pip)", slpr, (int)slPips);
+         string slTxt  = StringFormat("SL %.2f (-%d pip)", slpr, (int)slPips);
          string sltn   = PRE+"SLT_"+IntegerToString((int)tkt);
-         if(ObjectFind(0,sltn) < 0) ObjectCreate(0, sltn, OBJ_TEXT, 0, labelTime, slpr);
-         ObjectSetInteger(0, sltn, OBJPROP_TIME,     labelTime);
+         if(ObjectFind(0,sltn) < 0) ObjectCreate(0, sltn, OBJ_TEXT, 0, leftTime, slpr);
+         ObjectSetInteger(0, sltn, OBJPROP_TIME,     leftTime);
          ObjectSetDouble(0,  sltn, OBJPROP_PRICE,    slpr);
          ObjectSetString(0,  sltn, OBJPROP_TEXT,     slTxt);
          ObjectSetInteger(0, sltn, OBJPROP_COLOR,    clrRed);
-         ObjectSetInteger(0, sltn, OBJPROP_FONTSIZE, 8);
-         ObjectSetString(0,  sltn, OBJPROP_FONT,     "Courier New");
+         ObjectSetInteger(0, sltn, OBJPROP_FONTSIZE, DashFontSize);
+         ObjectSetString(0,  sltn, OBJPROP_FONT,     DashFont);
          ObjectSetInteger(0, sltn, OBJPROP_ANCHOR,   ANCHOR_LEFT);
          ObjectSetInteger(0, sltn, OBJPROP_SELECTABLE, false);
       }
 
-      // Legacy PL label (kept minimal for back-compat; price label already in ENT)
+      // Remove legacy PL_ label
       string plName = PRE+"PL_"+IntegerToString((int)tkt);
-      ObjectDelete(0, plName); // prefer ENT label above
+      ObjectDelete(0, plName);
    }
    ChartRedraw();
 }
@@ -1210,11 +1227,12 @@ void DrawElliottCycles()
    }
 
    // Label each pivot. Oldest pivot = ptCount-1. Label index within cycle = (ptCount-1-i) % 8.
+   // v6.1: drop "W" prefix — just show 1,2,3,4,5,A,B,C
    for(int i = 0; i < ptCount; i++)
    {
       int    idx   = (ptCount - 1 - i) % 8;
       int    cycle = (ptCount - 1 - i) / 8;
-      string txt   = "W" + waveLbl[idx];
+      string txt   = waveLbl[idx];
       string nm    = PRE + "EW_LB_" + IntegerToString(i);
       if(ObjectFind(0, nm) < 0) ObjectCreate(0, nm, OBJ_TEXT, 0, ptTime[i], ptPrice[i]);
       ObjectSetInteger(0, nm, OBJPROP_TIME,  ptTime[i]);
