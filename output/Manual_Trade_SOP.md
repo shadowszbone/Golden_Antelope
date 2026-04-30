@@ -1,247 +1,278 @@
-# Manual Trade SOP — Golden Antelier System
+# Manual Trade SOP — Golden Antelier System v4.1
 
-**Methodology:** 9-Logic Confluence | XAUUSD M5
-**Pip Definition:** 1 pip = 0.1 (e.g., 4210.50 - 4200.05 = 10.45 = 104.5 pips)
+**Methodology:** 9-Logic Confluence + Wave Cycle + Setup Classifier | XAUUSD M5
+**Pip:** 1 pip = 0.1 (4210.50 - 4200.05 = 10.45 = 104.5 pips)
 
 ---
 
 ## 1. Falsafah Trading
 
-> **"Tunggu setup confluence ≥ 5/9. Tanpa confluence, tiada entry."**
-
-Manual trader **mengikut logic yang sama** dengan EA tapi kerjakan secara discretionary. Boleh tambah pertimbangan macro/news/intuition yang EA tak ada.
+> **"Tiada confluence ≥ 5/9 → tiada entry. Classify dulu setup sebelum risk capital."**
 
 ---
 
-## 2. Pre-Market Routine (Daily — 15 minit sebelum London Open)
+## 2. Setup Type Classification (BARU)
 
-1. **Buka chart XAUUSD M5 + H1 + H4** (multi-timeframe context).
-2. **Semak news calendar** (forexfactory.com / investing.com) — tandakan high-impact USD news hari ini.
-3. **Tarik trendline manual** pada H1 (high-low swing utama).
-4. **Mark Supply/Demand zone** pada H4 (last untouched zone).
-5. **Tentu bias harian:**
-   - H4 trend bullish? → Cari setup BUY je.
-   - H4 trend bearish? → Cari setup SELL je.
-   - Range? → Trade dari zone ke zone.
+**Sebelum entry**, tentukan setup ini **SCALPING, INTRADAY, atau SWING** dengan formula:
+
+### Decision Tree
+```
+TP projected (pips) = ?
+├── ≤ 50 pip  → SCALPING   (holding < 30 min)
+├── 51-150    → INTRADAY   (holding 1-4 jam)
+└── > 150     → SWING      (holding > 1 hari)
+```
+
+### Guide Klasifikasi per Market Condition
+
+| Market Condition | Best Setup Type | TP Target |
+|------------------|-----------------|-----------|
+| Low volatility (ATR < 8) | **SCALPING** | 30-50 pip |
+| Normal trend (ATR 8-20) | **INTRADAY** | 80-150 pip |
+| Strong breakout / news aftermath | **SWING** | 200-400 pip |
+| Range-bound | **SCALPING** zone-to-zone | 30-50 pip |
+| Elliott Wave 3 impulse | **SWING** | 1.618× Wave 1 |
+| Elliott Wave 2/4 pullback entry | **INTRADAY** | Fib 100% extension |
+
+### Rules
+- **SCALPING**: Entry minimum confluence 5/9, RR 1:1.5, exit selepas 30 min atau kena TP 40 pip.
+- **INTRADAY**: Entry minimum 5/9, RR 1:2, hold sampai session end (NY close).
+- **SWING**: Entry minimum **6/9** (selektif), RR 1:3 atau lebih, hold > 1 hari.
 
 ---
 
-## 3. Setup Identifikasi (M5)
+## 3. Pre-Market Routine (Daily)
+
+1. Buka chart XAUUSD **M5 + M15 + H1 + H4** (multi-TF).
+2. Check news calendar (forexfactory). Tandakan high-impact USD news.
+3. **H4 bias**: BULL / BEAR / RANGE?
+4. **H1**: mark major S/R, major trendline, supply/demand zone.
+5. **M15**: identify current Elliott Wave position (W1-W5 atau ABC?)
+6. **Plan session**:
+   - Asian → Scalping je (low volatility)
+   - London open (08:00 GMT) → Breakout setup, INTRADAY
+   - NY overlap (13:00-16:00 GMT) → Max opportunity, any type
+   - NY close (20:00 GMT) → Avoid
+
+---
+
+## 4. Setup Identification (M5)
 
 ### Step 1 — Structure Check
-- [ ] Higher High + Higher Low → **BULLISH structure** → cari BUY
-- [ ] Lower High + Lower Low → **BEARISH structure** → cari SELL
-- [ ] CHoCH (Change of Character) baru? → bias bertukar, tunggu confirmation 2 candle
+- Higher High + Higher Low → **BULLISH**, cari BUY
+- Lower High + Lower Low → **BEARISH**, cari SELL
+- CHoCH baru? → bias bertukar, confirmation 2 candle
 
 ### Step 2 — Tunggu Price Sampai Zone
-Hanya entry kalau price **sentuh** salah satu:
-- Demand zone (untuk BUY)
-- Supply zone (untuk SELL)
-- Bull trendline (untuk BUY)
-- Bear trendline (untuk SELL)
-- Major S/R level
+Entry hanya bila price touch:
+- Demand zone (BUY)
+- Supply zone (SELL)
+- Bull/bear trendline (respect)
+- Major S/R dari HTF
+- Fib 38.2-61.8% Wave 2/4 retrace
 
-### Step 3 — Confluence Scoring (9 Logic)
+### Step 3 — Score 9 Logic Confluence
 
-Setiap logic yang TRUE = **1 mark**. Minimum **5/9** untuk entry.
-
-#### Checklist BUY:
+#### BUY Checklist
 - [ ] (1) EMA8 > EMA21 > EMA50 ?
 - [ ] (2) Price dekat support / swing low ?
-- [ ] (3) Pin bar bullish / Bullish engulfing form ?
-- [ ] (4) RSI antara 35–65 ?
-- [ ] (5) Stochastic %K cross atas %D, atau dari OS area ?
-- [ ] (6) Price dekat Bollinger lower band atau bawah middle ?
-- [ ] (7) MACD main > signal line ?
-- [ ] (8) Price respect bull trendline (ascending lows) ?
-- [ ] (9) Price masuk/touch demand zone ?
+- [ ] (3) Pin bar bullish / engulfing ?
+- [ ] (4) RSI 35-65 ?
+- [ ] (5) Stoch %K > %D, atau dari OS ?
+- [ ] (6) Price near BB lower / bawah middle ?
+- [ ] (7) MACD main > signal ?
+- [ ] (8) Price respect bull trendline ?
+- [ ] (9) Price masuk demand zone ?
+
+**TOTAL: ___ /9** → Min 5/9 untuk entry
+
+#### SELL Checklist
+- [ ] (1) EMA8 < EMA21 < EMA50
+- [ ] (2) Price dekat resistance / swing high
+- [ ] (3) Pin bar bearish / engulfing
+- [ ] (4) RSI 35-65
+- [ ] (5) Stoch %K < %D, atau dari OB
+- [ ] (6) Price near BB upper / atas middle
+- [ ] (7) MACD main < signal
+- [ ] (8) Price respect bear trendline
+- [ ] (9) Price masuk supply zone
 
 **TOTAL: ___ /9**
-- Jika ≥ 5/9 → **PROCEED ENTRY**
-- Jika < 5/9 → **NO TRADE, tunggu setup lain**
 
-#### Checklist SELL:
-- [ ] (1) EMA8 < EMA21 < EMA50 ?
-- [ ] (2) Price dekat resistance / swing high ?
-- [ ] (3) Pin bar bearish / Bearish engulfing form ?
-- [ ] (4) RSI antara 35–65 ?
-- [ ] (5) Stochastic %K cross bawah %D, atau dari OB area ?
-- [ ] (6) Price dekat Bollinger upper band atau atas middle ?
-- [ ] (7) MACD main < signal line ?
-- [ ] (8) Price respect bear trendline (descending highs) ?
-- [ ] (9) Price masuk/touch supply zone ?
-
-**TOTAL: ___ /9**
+### Step 4 — Classify Setup
+Kira projected TP (dari ATR atau next S/R). Tentukan SCALPING / INTRADAY / SWING. Sesuaikan lot size & psychological preparation.
 
 ---
 
-## 4. Entry Execution
+## 5. Entry Execution
 
-### Order Type
-- **Market order** kalau price sudah pada zone & confluence confirmed.
-- **Limit order** kalau price masih jauh dari zone (set pending pada middle zone).
+| Step | Detail |
+|------|--------|
+| Order | Market (price on zone) / Pending limit (price jauh) |
+| Entry price | Candle close confirm setup, execute next candle open |
+| Lot size | Ikut equity table (Section 9 EA SOP) |
+| SL | Swing + 10 pip buffer (cap 100 pip) |
+| TP | Ikut setup type table below |
 
-### Entry Price
-- BUY: pada candle close yang confirm setup (open candle seterusnya).
-- SELL: sama prinsip.
-
-### Position Size
-Ikut equity-based formula:
-
-| Equity (USD) | Lot |
-|--------------|-----|
-| < 500 | 0.01 |
-| 500 – 899 | 0.01 |
-| 900 – 1299 | 0.02 |
-| 1300 – 1699 | 0.03 |
-| 1700 – 2099 | 0.04 |
-| Tambah 0.01 setiap +$400 | Max 0.15 |
+### TP Table
+| Setup | TP |
+|-------|-----|
+| SCALPING | +40 pip fixed |
+| INTRADAY | ATR × 2.5 (biasa 80-150 pip) |
+| SWING | Next opposite major zone / fib 1.618 extension |
 
 ---
 
-## 5. Stop Loss & Take Profit
+## 6. Stop Loss — WAJIB
 
-### Stop Loss
-- **BUY:** Letakkan SL **10 pip di bawah** swing low / demand zone bottom.
-- **SELL:** Letakkan SL **10 pip di atas** swing high / supply zone top.
-- **Hard cap maksimum: 100 pip** (10 USD pada chart).
-- Jika SL natural > 100 pip → **batalkan trade** (R:R tak masuk akal).
-
-### Take Profit
-| Mode | TP Distance |
-|------|-------------|
-| Scalp | +40 pip (4 USD chart move) |
-| Swing | ATR × 2.5 (auto compute) |
-| Major Move | Next opposite zone |
-
-### Risk:Reward Minimum
-- **Scalp:** 1:1.5
-- **Swing:** 1:2 atau lebih baik
+- **BUY**: SL **10 pip di bawah** swing low / demand zone bottom.
+- **SELL**: SL **10 pip di atas** swing high / supply zone top.
+- **Max 100 pip**. Kalau natural > 100 → **CANCEL TRADE**, R:R tak masuk akal.
+- **Draw SL line** manual pada chart (horizontal merah dashed) sebagai reminder visual.
 
 ---
 
-## 6. Trade Management (3 Phase)
+## 7. Trade Management (3 Phase)
 
-### Phase 1 — Entry → BE
-- Biar trade run.
-- **Tak boleh** move SL closer manual (no panic move).
-
-### Phase 2 — Profit ≥ 50 pip → Move SL ke Breakeven
-- Move SL ke entry + 5 pip (untuk cover spread).
-- Risk = ZERO. Trade sekarang "free".
-
-### Phase 3 — Profit ≥ 80 pip → Trailing
-- Setiap +30 pip move ke arah TP, **trail SL 80 pip** belakang current price.
-- Jangan trail terlalu rapat (kena noise/wick).
+| Phase | Trigger | Action |
+|-------|---------|--------|
+| 1 — Entry | Trade open | Biar run, **jangan** touch SL |
+| 2 — BE | Profit ≥ 50 pip | Move SL ke entry + 5 pip |
+| 3 — Trail | Setiap +30 pip | Trail SL 80 pip belakang price |
 
 ---
 
-## 7. Risk Per Trade
+## 8. Risk Per Trade (by Setup Type)
 
-| Account Size | Risk per Trade | Max Risk Daily |
-|--------------|----------------|----------------|
-| $100 – $500 | 1% ($1–$5) | 5% |
-| $500 – $2000 | 1–2% | 5% |
-| $2000+ | 0.5–1% | 5% |
-
-> **STOP TRADING** kalau dah loss 5% dari equity hari tu. Tunggu esok.
+| Setup Type | Risk % Account | Max per Day |
+|-----------|-----------------|-------------|
+| SCALPING | 0.5% | 2% (max 4 scalps) |
+| INTRADAY | 1% | 3% (max 3 trades) |
+| SWING | 1.5% | 3% (max 2 trades) |
+| **Global cap** | - | **5% daily** |
 
 ---
 
-## 8. Trading Journal Template (per trade)
+## 9. Journal Template
 
 ```
-Date / Time:    ____________________
+Date/Time:      ___________________
 Direction:      BUY / SELL
-Entry Price:    ____________________
-SL Price:       ____________________  (___ pip)
-TP Price:       ____________________  (___ pip)
-Lot Size:       ____________________
-R:R:            ____________________
+Setup Type:     SCALPING / INTRADAY / SWING
+Entry Price:    ___________________
+SL Price:       ________ (___ pip)
+TP Price:       ________ (___ pip)
+Lot Size:       ___________________
+R:R:            ___________________
 
-Confluence Score: ___ /9
+Confluence:     ___ /9
 Logic met:
   [ ] EMA  [ ] S/R  [ ] PA  [ ] RSI  [ ] Stoch
   [ ] BB   [ ] MACD [ ] TL  [ ] SnD
 
-Setup type:     EW / Scalp / EMA Cross / Manual
-Session:        Asian / London / NY
+Wave position: W1/W2/W3/W4/W5/A/B/C
+HTF bias (H4): BULL / BEAR / RANGE
+Session:       Asian / London / NY
 
 Result:         WIN +___ pip / LOSS -___ pip / BE
-P/L (USD):      ____________________
+Hold duration: ___ min
+P/L (USD):     ___________________
 
-Lesson learned:
-________________________________________________
-________________________________________________
+Did I follow SOP? YES / NO
+Lesson:
+_________________________________
 ```
 
 ---
 
-## 9. Mistakes To Avoid
+## 10. Mistakes To Avoid
 
 | ❌ Mistake | ✅ Correct |
 |-----------|-----------|
-| Entry tanpa confluence ≥ 5/9 | Wait for setup |
-| Move SL further (averaging loss) | Cut loss & wait next setup |
-| Revenge trade selepas loss | Take 30 min break |
-| Over-leverage (lot > rule) | Stick to equity-based formula |
-| Trade time news (±30 min) | Pause completely |
-| Ignore H4 bias | Always trade with HTF trend |
-| Take profit terlalu awal | Trust the system, follow trail |
+| Entry tanpa confluence ≥ 5/9 | Tunggu setup confirmed |
+| Tak classify setup type | Selalu label SCALPING/INTRADAY/SWING |
+| Move SL further (averaging) | Cut loss, tunggu setup baru |
+| Revenge trade | Break 30 min |
+| SCALPING hold > 1 jam | Close kalau over time |
+| SWING tapi risk 3% | Stick risk table |
+| Ignore H4 bias | Trade WITH HTF trend |
+| TP terlalu awal (cut winner) | Trust trailing system |
 
 ---
 
-## 10. Daily Discipline
+## 11. Multi-Timeframe Responsibilities
+
+| TF | Role |
+|----|------|
+| H4 | Macro bias + major zone |
+| H1 | Structure + trendline + zone |
+| M15 | Elliott Wave count + confirmation |
+| **M5** | **Execution** (entry timeframe) |
+| M1 | Fine-tune entry candle |
+
+---
+
+## 12. Setup Type Workflow Summary
+
+```
+┌─────────────────────────────────────────────┐
+│ 1. Check H4 bias                           │
+│ 2. M5 wait price → zone/TL                 │
+│ 3. Score 9 logics → Min 5/9                │
+│ 4. Project TP (pips) → CLASSIFY setup:     │
+│      ≤50   → SCALPING (risk 0.5%)          │
+│      51-150 → INTRADAY (risk 1%)           │
+│      >150  → SWING (risk 1.5%, min 6/9)    │
+│ 5. Set SL ≤100 pip                         │
+│ 6. Execute                                 │
+│ 7. 3-phase management (Entry→BE→Trail)     │
+│ 8. Journal                                 │
+└─────────────────────────────────────────────┘
+```
+
+---
+
+## 13. Cheat Sheet (Print)
+
+```
+===============================================
+  GOLDEN ANTELIER — MANUAL TRADE v4.1
+===============================================
+1. H4 bias        → BULL / BEAR / RANGE
+2. Price → zone   → Demand/Supply/TL/S-R/Fib
+3. 9 logic score  → Min 5/9 (SWING min 6/9)
+4. CLASSIFY       → SCALP/INTRA/SWING
+5. Risk           → 0.5/1/1.5%
+6. SL             → swing + 10 pip (cap 100)
+7. TP             → 40/ATRx2.5/fib-1.618
+8. Manage         → Entry→BE(50)→Trail(80)
+9. Max 5% daily   → STOP kalau kena
+10. Journal ALL   → Review mingguan
+===============================================
+```
+
+---
+
+## 14. Daily Discipline
 
 - **Max 5 trade sehari** (manual). Quality > quantity.
-- **Stop bila +3% profit harian** (lock in gains).
-- **Stop bila -5% loss harian** (preserve capital).
-- **Journal setiap trade** dalam Excel/Notion.
-- **Review weekly** — analisa trade WIN vs LOSS pattern.
+- **Stop +3% profit** → lock in.
+- **Stop -5% loss** → preserve capital.
+- **Journal setiap trade**.
+- **Review weekly** — pattern WIN vs LOSS.
 
 ---
 
-## 11. Multi-Timeframe Rule
+## 15. Mental Rules
 
-| Timeframe | Purpose |
-|-----------|---------|
-| H4 | Trend bias utama (HTF direction) |
-| H1 | Major S/R, trendline, zone identification |
-| M15 | Confirmation structure |
-| M5 | **Entry timeframe** (execution) |
-| M1 | Optional — fine-tune entry timing |
-
-> Jangan trade lawan H4 trend (counter-trend) kecuali confluence 7/9+.
+1. Sebelum klik Buy/Sell: 3 napas dalam, baca cheat sheet.
+2. Selepas entry: tutup chart 30 min (kalau SCALPING, 15 min).
+3. Selepas loss: journal, **tunggu 1 jam** sebelum re-enter.
+4. Selepas big win: stop hari tu. Greed = downfall.
+5. Setup type tak match market? **Skip** — bukan setiap hari kena trade.
 
 ---
 
-## 12. Mental Discipline
+**END OF MANUAL TRADE SOP v4.1**
 
-1. **Sebelum entry:** ambil 3 napas dalam, baca semula checklist.
-2. **Selepas entry:** tutup chart 30 minit, kerja benda lain. EA system bagi notification kalau perlu action.
-3. **Selepas loss:** journal, jangan immediately re-enter. Tunggu next setup minimum 1 jam.
-4. **Selepas big win:** stop trading hari tu. Greed = downfall.
-
----
-
-## 13. Cheat Sheet (Print & Tampal Atas Meja)
-
-```
-========================================
-  GOLDEN ANTELIER MANUAL TRADE
-========================================
-1. Check H4 bias        → BULL / BEAR / RANGE
-2. Wait price → zone    → Demand / Supply / TL / S-R
-3. Score 9 logics       → Min 5/9 untuk entry
-4. Risk 1% per trade    → Lot ikut formula
-5. SL: swing + 10 pip   → Cap 100 pip
-6. TP: 1.5R minimum     → Trail bila +50 pip
-7. Max 5 trade/day      → Stop bila ±5% daily
-========================================
-```
-
----
-
-**END OF MANUAL TRADE SOP**
-
-*Trade smart. Trade safe. Capital preservation > Profit chasing.*
+*Trade smart. Classify first. Preserve capital. Journal always.*

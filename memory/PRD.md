@@ -52,4 +52,9 @@ Review existing MQL5 EA `GoldWaveStructure_EA.mq5` and:
 - [x] Pip math standardized to 1 pip = 0.1
 - [x] Arrow + alert system added
 - [x] Both SOPs delivered (.md + .pdf)
+- [x] v4.1: Trendline ray bounded (+12 bars, not infinite)
+- [x] v4.1: Entry line (colored) + SL line (red dashed) with pip labels per position
+- [x] v4.1: Elliott Wave cycle visualization (3 past cycles with W1-W5/A-B-C labels)
+- [x] v4.1: Setup Type classifier (SCALPING/INTRADAY/SWING) on dashboard, arrow, and alert
+- [x] v4.1: Preview setup type shown when no trade open (ATR-based)
 - [ ] User to compile in MetaEditor F7 (no MQL5 compiler in sandbox)

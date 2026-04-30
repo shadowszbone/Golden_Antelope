@@ -90,6 +90,13 @@ input int      MACD_Signal        = 9;
 input group "=== TRENDLINE (Auto) ==="
 input int      TL_SwingLookback   = 30;
 input int      TL_Buffer_Pips     = 20;    // Distance tolerance from trendline
+input int      TL_ExtendBars      = 12;    // Extend trendline X bars into future
+
+input group "=== ELLIOTT WAVE VISUAL ==="
+input bool     ShowWaveCycles     = true;
+input int      WaveCycles         = 3;     // Number of past cycles to draw
+input int      Wave_PivotLookback = 4;     // Bars either side to qualify as pivot
+input int      Wave_MaxBars       = 400;   // Scan range for pivots
 
 input group "=== SUPPLY & DEMAND (Auto) ==="
 input int      SnD_Lookback       = 80;
@@ -180,6 +187,10 @@ int      lastConfLong  = 0;
 int      lastConfShort = 0;
 int      lastConfShown = 0;
 bool     lastConfIsLong = true;
+
+// Setup type tracking
+string   lastSetupType = "---";
+string   lastSetupInfo = "Waiting for signal...";
 
 struct NewsEvent { string title; datetime eventTime; };
 NewsEvent newsArr[20];
@@ -356,17 +367,23 @@ void DrawTrendlines()
 {
    string nbull = PRE + "TL_BULL";
    string nbear = PRE + "TL_BEAR";
+   datetime extT = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * TL_ExtendBars;
+
    if(tlBullStart > 0 && tlBullEnd > 0)
    {
-      if(ObjectFind(0, nbull) < 0) ObjectCreate(0, nbull, OBJ_TREND, 0, tlBullStartT, tlBullStart, tlBullEndT, tlBullEnd);
+      // Project TL value at extended time
+      double slope   = (tlBullEnd - tlBullStart) / ((double)(tlBullEndT - tlBullStartT));
+      double extPr   = tlBullStart + slope * (double)(extT - tlBullStartT);
+      if(ObjectFind(0, nbull) < 0) ObjectCreate(0, nbull, OBJ_TREND, 0, tlBullStartT, tlBullStart, extT, extPr);
       ObjectSetInteger(0, nbull, OBJPROP_TIME,  0, tlBullStartT);
       ObjectSetDouble (0, nbull, OBJPROP_PRICE, 0, tlBullStart);
-      ObjectSetInteger(0, nbull, OBJPROP_TIME,  1, tlBullEndT);
-      ObjectSetDouble (0, nbull, OBJPROP_PRICE, 1, tlBullEnd);
+      ObjectSetInteger(0, nbull, OBJPROP_TIME,  1, extT);
+      ObjectSetDouble (0, nbull, OBJPROP_PRICE, 1, extPr);
       ObjectSetInteger(0, nbull, OBJPROP_COLOR, clrLime);
       ObjectSetInteger(0, nbull, OBJPROP_WIDTH, 2);
       ObjectSetInteger(0, nbull, OBJPROP_STYLE, STYLE_SOLID);
-      ObjectSetInteger(0, nbull, OBJPROP_RAY_RIGHT, true);
+      ObjectSetInteger(0, nbull, OBJPROP_RAY_LEFT,  false);
+      ObjectSetInteger(0, nbull, OBJPROP_RAY_RIGHT, false);
       ObjectSetInteger(0, nbull, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, nbull, OBJPROP_BACK, false);
    }
@@ -374,15 +391,18 @@ void DrawTrendlines()
 
    if(tlBearStart > 0 && tlBearEnd > 0)
    {
-      if(ObjectFind(0, nbear) < 0) ObjectCreate(0, nbear, OBJ_TREND, 0, tlBearStartT, tlBearStart, tlBearEndT, tlBearEnd);
+      double slope   = (tlBearEnd - tlBearStart) / ((double)(tlBearEndT - tlBearStartT));
+      double extPr   = tlBearStart + slope * (double)(extT - tlBearStartT);
+      if(ObjectFind(0, nbear) < 0) ObjectCreate(0, nbear, OBJ_TREND, 0, tlBearStartT, tlBearStart, extT, extPr);
       ObjectSetInteger(0, nbear, OBJPROP_TIME,  0, tlBearStartT);
       ObjectSetDouble (0, nbear, OBJPROP_PRICE, 0, tlBearStart);
-      ObjectSetInteger(0, nbear, OBJPROP_TIME,  1, tlBearEndT);
-      ObjectSetDouble (0, nbear, OBJPROP_PRICE, 1, tlBearEnd);
+      ObjectSetInteger(0, nbear, OBJPROP_TIME,  1, extT);
+      ObjectSetDouble (0, nbear, OBJPROP_PRICE, 1, extPr);
       ObjectSetInteger(0, nbear, OBJPROP_COLOR, clrTomato);
       ObjectSetInteger(0, nbear, OBJPROP_WIDTH, 2);
       ObjectSetInteger(0, nbear, OBJPROP_STYLE, STYLE_SOLID);
-      ObjectSetInteger(0, nbear, OBJPROP_RAY_RIGHT, true);
+      ObjectSetInteger(0, nbear, OBJPROP_RAY_LEFT,  false);
+      ObjectSetInteger(0, nbear, OBJPROP_RAY_RIGHT, false);
       ObjectSetInteger(0, nbear, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, nbear, OBJPROP_BACK, false);
    }
@@ -644,6 +664,14 @@ void DrawTopLeft()
    Lbl(PRE+"CFM", StringFormat("%-14s %d/9 needed","Min Conf",MinConfluence),       x1,y,8,clrSilver,CORNER_LEFT_UPPER); y+=step;
    Lbl(PRE+"TR",  StringFormat("%-14s %d / %d","Trades",CountOpenTrades(),MaxOpenTrades), x1,y,8,vc,CORNER_LEFT_UPPER); y+=step;
 
+   // Setup type — tells user whether current/last signal is SCALPING, INTRADAY, or SWING
+   color setC = clrWhite;
+   if(lastSetupType == "SCALPING") setC = clrDeepSkyBlue;
+   else if(lastSetupType == "INTRADAY") setC = clrGold;
+   else if(lastSetupType == "SWING")    setC = clrMagenta;
+   Lbl(PRE+"SETUP", StringFormat("%-14s %s","Setup Type", lastSetupType),           x1,y,9,setC, CORNER_LEFT_UPPER); y+=step;
+   Lbl(PRE+"SETINF", lastSetupInfo,                                                 x1,y,7,clrSilver,CORNER_LEFT_UPPER); y+=step;
+
    // Logic breakdown (9 dots showing which logics are met for current direction)
    Lbl(PRE+"G3",  "── 9-LOGIC BREAKDOWN ────────", x1,y,7,gc,CORNER_LEFT_UPPER); y+=step;
    string logicsTxt = StringFormat("EMA SR PA RSI Stoch BB MACD TL SnD  Dir:%s", confDir);
@@ -695,7 +723,11 @@ void DrawPLLabels()
 {
    if(!ShowPLOnChart) return;
    for(int k = ObjectsTotal(0)-1; k >= 0; k--)
-   { string nm = ObjectName(0,k); if(StringFind(nm, PRE+"PL_") >= 0 || StringFind(nm, PRE+"LN_") >= 0) ObjectDelete(0, nm); }
+   { string nm = ObjectName(0,k);
+     if(StringFind(nm, PRE+"PL_")  >= 0 || StringFind(nm, PRE+"LN_")  >= 0 ||
+        StringFind(nm, PRE+"SL_")  >= 0 || StringFind(nm, PRE+"SLT_") >= 0 ||
+        StringFind(nm, PRE+"ENT_") >= 0)
+        ObjectDelete(0, nm); }
 
    for(int i = PositionsTotal()-1; i >= 0; i--)
    {
@@ -703,34 +735,77 @@ void DrawPLLabels()
       if(posInfo.Magic() != MagicNumber || posInfo.Symbol() != _Symbol) continue;
       ulong  tkt   = posInfo.Ticket();
       double op    = posInfo.PriceOpen();
+      double slpr  = posInfo.StopLoss();
       double pl    = posInfo.Profit() + posInfo.Swap() + posInfo.Commission();
       double lots  = posInfo.Volume();
       bool   isBuy = (posInfo.PositionType() == POSITION_TYPE_BUY);
       color  plC   = (pl >= 0) ? clrLimeGreen : clrTomato;
       string cur   = AccountInfoString(ACCOUNT_CURRENCY);
-      string txt   = StringFormat("%s %.2f lot  |  P/L: %s%.2f %s", isBuy?"BUY ":"SELL", lots, (pl>=0?"+":""), pl, cur);
 
+      // Derive setup type from current trade: use comment pattern
+      string cmt = posInfo.Comment();
+      double tpPr = posInfo.TakeProfit();
+      double tpPips = (tpPr > 0) ? MathAbs(tpPr - op) / PipSize() : 0;
+      string stype = ClassifySetup(cmt, tpPips);
+
+      string txt   = StringFormat("ENTRY %s %.2f  %s %d pip  |  P/L: %s%.2f %s",
+                                  isBuy?"BUY":"SELL", lots, stype, (int)tpPips,
+                                  (pl>=0?"+":""), pl, cur);
+
+      // ENTRY line (solid dashed at open price)
       string lnName = PRE+"LN_"+IntegerToString((int)tkt);
       if(ObjectFind(0,lnName) < 0) ObjectCreate(0, lnName, OBJ_HLINE, 0, 0, op);
       ObjectSetDouble(0,  lnName, OBJPROP_PRICE,      op);
-      ObjectSetInteger(0, lnName, OBJPROP_COLOR,      plC);
-      ObjectSetInteger(0, lnName, OBJPROP_STYLE,      STYLE_DASH);
+      ObjectSetInteger(0, lnName, OBJPROP_COLOR,      isBuy ? clrDodgerBlue : clrOrange);
+      ObjectSetInteger(0, lnName, OBJPROP_STYLE,      STYLE_SOLID);
       ObjectSetInteger(0, lnName, OBJPROP_WIDTH,      1);
       ObjectSetInteger(0, lnName, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, lnName, OBJPROP_HIDDEN,     true);
 
-      string    plName    = PRE+"PL_"+IntegerToString((int)tkt);
+      // ENTRY label text (near right side)
+      string    entName   = PRE+"ENT_"+IntegerToString((int)tkt);
       datetime  labelTime = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 3;
-      if(ObjectFind(0,plName) < 0) ObjectCreate(0, plName, OBJ_TEXT, 0, labelTime, op);
-      ObjectSetInteger(0, plName, OBJPROP_TIME,       labelTime);
-      ObjectSetDouble(0,  plName, OBJPROP_PRICE,      op);
-      ObjectSetString(0,  plName, OBJPROP_TEXT,       txt);
-      ObjectSetInteger(0, plName, OBJPROP_COLOR,      plC);
-      ObjectSetInteger(0, plName, OBJPROP_FONTSIZE,   8);
-      ObjectSetString(0,  plName, OBJPROP_FONT,       "Courier New");
-      ObjectSetInteger(0, plName, OBJPROP_ANCHOR,     ANCHOR_LEFT);
-      ObjectSetInteger(0, plName, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, plName, OBJPROP_HIDDEN,     true);
+      if(ObjectFind(0,entName) < 0) ObjectCreate(0, entName, OBJ_TEXT, 0, labelTime, op);
+      ObjectSetInteger(0, entName, OBJPROP_TIME,       labelTime);
+      ObjectSetDouble(0,  entName, OBJPROP_PRICE,      op);
+      ObjectSetString(0,  entName, OBJPROP_TEXT,       txt);
+      ObjectSetInteger(0, entName, OBJPROP_COLOR,      plC);
+      ObjectSetInteger(0, entName, OBJPROP_FONTSIZE,   8);
+      ObjectSetString(0,  entName, OBJPROP_FONT,       "Courier New");
+      ObjectSetInteger(0, entName, OBJPROP_ANCHOR,     ANCHOR_LEFT);
+      ObjectSetInteger(0, entName, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, entName, OBJPROP_HIDDEN,     true);
+
+      // SL line (red horizontal)
+      if(slpr > 0)
+      {
+         string slName = PRE+"SL_"+IntegerToString((int)tkt);
+         if(ObjectFind(0,slName) < 0) ObjectCreate(0, slName, OBJ_HLINE, 0, 0, slpr);
+         ObjectSetDouble(0,  slName, OBJPROP_PRICE,      slpr);
+         ObjectSetInteger(0, slName, OBJPROP_COLOR,      clrRed);
+         ObjectSetInteger(0, slName, OBJPROP_STYLE,      STYLE_DASH);
+         ObjectSetInteger(0, slName, OBJPROP_WIDTH,      1);
+         ObjectSetInteger(0, slName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, slName, OBJPROP_HIDDEN,     true);
+
+         // SL text label
+         double slPips = MathAbs(op - slpr) / PipSize();
+         string slTxt  = StringFormat("SL  %.2f   (-%d pip)", slpr, (int)slPips);
+         string sltn   = PRE+"SLT_"+IntegerToString((int)tkt);
+         if(ObjectFind(0,sltn) < 0) ObjectCreate(0, sltn, OBJ_TEXT, 0, labelTime, slpr);
+         ObjectSetInteger(0, sltn, OBJPROP_TIME,     labelTime);
+         ObjectSetDouble(0,  sltn, OBJPROP_PRICE,    slpr);
+         ObjectSetString(0,  sltn, OBJPROP_TEXT,     slTxt);
+         ObjectSetInteger(0, sltn, OBJPROP_COLOR,    clrRed);
+         ObjectSetInteger(0, sltn, OBJPROP_FONTSIZE, 8);
+         ObjectSetString(0,  sltn, OBJPROP_FONT,     "Courier New");
+         ObjectSetInteger(0, sltn, OBJPROP_ANCHOR,   ANCHOR_LEFT);
+         ObjectSetInteger(0, sltn, OBJPROP_SELECTABLE, false);
+      }
+
+      // Legacy PL label (kept minimal for back-compat; price label already in ENT)
+      string plName = PRE+"PL_"+IntegerToString((int)tkt);
+      ObjectDelete(0, plName); // prefer ENT label above
    }
    ChartRedraw();
 }
@@ -884,10 +959,119 @@ void UpdateElliottWave()
 }
 
 //============================================================
+//  ELLIOTT WAVE CYCLES — zigzag with labels (past N cycles)
+//============================================================
+
+void DrawElliottCycles()
+{
+   if(!ShowWaveCycles) return;
+
+   // Clear old wave cycle objects
+   for(int k = ObjectsTotal(0)-1; k >= 0; k--)
+   { string nm = ObjectName(0,k); if(StringFind(nm, PRE+"EW_") == 0) ObjectDelete(0, nm); }
+
+   int scan = MathMin(Wave_MaxBars, iBars(_Symbol, PERIOD_M5));
+   if(scan < 50) return;
+
+   double h[], l[];
+   ArraySetAsSeries(h, true); ArraySetAsSeries(l, true);
+   if(CopyHigh(_Symbol, PERIOD_M5, 0, scan, h) < scan) return;
+   if(CopyLow (_Symbol, PERIOD_M5, 0, scan, l) < scan) return;
+
+   int    pk    = Wave_PivotLookback;
+   int    needed = WaveCycles * 8 + 2;      // 5 impulse + 3 correction = 8 per cycle
+   if(needed < 10) needed = 10;
+   if(needed > 40) needed = 40;
+
+   int      ptCount = 0;
+   double   ptPrice[50];
+   datetime ptTime [50];
+   bool     ptIsHigh[50];
+
+   // Walk from recent (i=pk) to older (i<scan-pk). Collect alternating pivots.
+   int lastType = 0; // 0=none, 1=high, -1=low
+   for(int i = pk; i < scan - pk && ptCount < needed; i++)
+   {
+      bool isH = true, isL = true;
+      for(int k = 1; k <= pk; k++)
+      {
+         if(h[i] <= h[i+k] || h[i] <= h[i-k]) { isH = false; }
+         if(l[i] >= l[i+k] || l[i] >= l[i-k]) { isL = false; }
+      }
+      if(isH && lastType != 1)
+      {
+         ptPrice[ptCount] = h[i];
+         ptTime [ptCount] = iTime(_Symbol, PERIOD_M5, i);
+         ptIsHigh[ptCount]= true;
+         ptCount++; lastType = 1;
+      }
+      else if(isL && lastType != -1)
+      {
+         ptPrice[ptCount] = l[i];
+         ptTime [ptCount] = iTime(_Symbol, PERIOD_M5, i);
+         ptIsHigh[ptCount]= false;
+         ptCount++; lastType = -1;
+      }
+   }
+   if(ptCount < 3) return;
+
+   // Draw zigzag — connect consecutive points. ptCount[0]=most recent.
+   // Labels: each cycle = 8 points (W1..W5 + WA,WB,WC) starting from farthest point of a cycle.
+   // To label correctly we label groups of 8 from the oldest pivot forward.
+   string waveLbl[8] = {"1","2","3","4","5","A","B","C"};
+
+   int totalToDraw = ptCount - 1;
+   for(int i = 0; i < totalToDraw; i++)
+   {
+      string nm = PRE + "EW_LN_" + IntegerToString(i);
+      ObjectCreate(0, nm, OBJ_TREND, 0, ptTime[i+1], ptPrice[i+1], ptTime[i], ptPrice[i]);
+      ObjectSetInteger(0, nm, OBJPROP_COLOR, clrDarkOrchid);
+      ObjectSetInteger(0, nm, OBJPROP_WIDTH, 1);
+      ObjectSetInteger(0, nm, OBJPROP_STYLE, STYLE_DOT);
+      ObjectSetInteger(0, nm, OBJPROP_RAY_LEFT,  false);
+      ObjectSetInteger(0, nm, OBJPROP_RAY_RIGHT, false);
+      ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, nm, OBJPROP_BACK,       true);
+   }
+
+   // Label each pivot. Oldest pivot = ptCount-1. Label index within cycle = (ptCount-1-i) % 8.
+   for(int i = 0; i < ptCount; i++)
+   {
+      int    idx   = (ptCount - 1 - i) % 8;
+      int    cycle = (ptCount - 1 - i) / 8;
+      string txt   = "W" + waveLbl[idx];
+      string nm    = PRE + "EW_LB_" + IntegerToString(i);
+      if(ObjectFind(0, nm) < 0) ObjectCreate(0, nm, OBJ_TEXT, 0, ptTime[i], ptPrice[i]);
+      ObjectSetInteger(0, nm, OBJPROP_TIME,  ptTime[i]);
+      ObjectSetDouble (0, nm, OBJPROP_PRICE, ptPrice[i]);
+      ObjectSetString (0, nm, OBJPROP_TEXT,  txt);
+      ObjectSetString (0, nm, OBJPROP_FONT,  "Arial Bold");
+      ObjectSetInteger(0, nm, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(0, nm, OBJPROP_COLOR, (cycle == 0) ? clrYellow : clrDarkOrchid);
+      ObjectSetInteger(0, nm, OBJPROP_ANCHOR, ptIsHigh[i] ? ANCHOR_LOWER : ANCHOR_UPPER);
+      ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   }
+}
+
+//============================================================
+//  SETUP TYPE CLASSIFIER
+//  SCALPING : TP <= 50 pip, duration expected < 30 min
+//  INTRADAY : 50 < TP <= 150 pip
+//  SWING    : TP > 150 pip
+//============================================================
+
+string ClassifySetup(string strategy, double tpDistPips)
+{
+   if(StringFind(strategy, "Scalp") >= 0 || tpDistPips <= 50) return "SCALPING";
+   if(tpDistPips > 150) return "SWING";
+   return "INTRADAY";
+}
+
+//============================================================
 //  ARROW SIGNAL & ALERT
 //============================================================
 
-void DrawArrow(bool isBuy, double price, ulong tkt)
+void DrawArrow(bool isBuy, double price, ulong tkt, string setupType, int score)
 {
    if(!ShowArrowSignal) return;
    string nm = PRE + "ARR_" + IntegerToString((int)tkt);
@@ -899,6 +1083,19 @@ void DrawArrow(bool isBuy, double price, ulong tkt)
    ObjectSetInteger(0, nm, OBJPROP_ANCHOR,    isBuy ? ANCHOR_TOP : ANCHOR_BOTTOM);
    ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, nm, OBJPROP_HIDDEN,     true);
+
+   // Text label beside arrow
+   string tnm = PRE + "ARRTXT_" + IntegerToString((int)tkt);
+   double off = PipsToPrice(isBuy ? -15 : 15);
+   if(ObjectFind(0, tnm) < 0) ObjectCreate(0, tnm, OBJ_TEXT, 0, t, price + off);
+   ObjectSetInteger(0, tnm, OBJPROP_TIME,  t);
+   ObjectSetDouble (0, tnm, OBJPROP_PRICE, price + off);
+   ObjectSetString (0, tnm, OBJPROP_TEXT,  StringFormat("%s %s  %d/9", isBuy?"BUY":"SELL", setupType, score));
+   ObjectSetString (0, tnm, OBJPROP_FONT,  "Arial Bold");
+   ObjectSetInteger(0, tnm, OBJPROP_FONTSIZE, 8);
+   ObjectSetInteger(0, tnm, OBJPROP_COLOR, isBuy ? BuyArrowColor : SellArrowColor);
+   ObjectSetInteger(0, tnm, OBJPROP_ANCHOR, isBuy ? ANCHOR_LOWER : ANCHOR_UPPER);
+   ObjectSetInteger(0, tnm, OBJPROP_SELECTABLE, false);
 }
 
 void FireAlert(string msg)
@@ -934,12 +1131,17 @@ void CheckElliottEntry(double ef, double em, double es, double rsi, double atr,
       {
          double sl=CalcSL_Long(ask), tp=ask+atr*ATR_TP_Multi, lot=EquityLot();
          double slPips = PriceToPips(ask - sl);
-         Print("EW BUY | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(tp  - ask);
+         string stype  = ClassifySetup("EW_Buy", tpPips);
+         Print("EW BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"EW_Buy"))
          {
             TrackLots(lot);
-            DrawArrow(true, ask, trade.ResultDeal());
-            FireAlert(StringFormat("BUY @%.2f | EW | Score %d/9 | SL %.1f pip", ask, score, slPips));
+            DrawArrow(true, ask, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("EW BUY  %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | EW [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    ask, stype, score, slPips, tpPips));
          }
       }
    }
@@ -951,12 +1153,17 @@ void CheckElliottEntry(double ef, double em, double es, double rsi, double atr,
       {
          double sl=CalcSL_Short(bid), tp=bid-atr*ATR_TP_Multi, lot=EquityLot();
          double slPips = PriceToPips(sl - bid);
-         Print("EW SELL | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(bid - tp);
+         string stype  = ClassifySetup("EW_Sell", tpPips);
+         Print("EW SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"EW_Sell"))
          {
             TrackLots(lot);
-            DrawArrow(false, bid, trade.ResultDeal());
-            FireAlert(StringFormat("SELL @%.2f | EW | Score %d/9 | SL %.1f pip", bid, score, slPips));
+            DrawArrow(false, bid, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("EW SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | EW [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    bid, stype, score, slPips, tpPips));
          }
       }
    }
@@ -986,12 +1193,17 @@ void CheckScalpEntry(double ef, double em, double es, double rsi,
       {
          double sl=CalcSL_Long(ask), tp=ask+tpt, lot=EquityLot();
          double slPips = PriceToPips(ask - sl);
-         Print("Scalp BUY | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(tp  - ask);
+         string stype  = ClassifySetup("Scalp_Buy", tpPips);
+         Print("Scalp BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"Scalp_Buy"))
          {
             TrackLots(lot);
-            DrawArrow(true, ask, trade.ResultDeal());
-            FireAlert(StringFormat("BUY @%.2f | Scalp | Score %d/9", ask, score));
+            DrawArrow(true, ask, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("Scalp BUY %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | Scalp [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    ask, stype, score, slPips, tpPips));
          }
       }
    }
@@ -1003,12 +1215,17 @@ void CheckScalpEntry(double ef, double em, double es, double rsi,
       {
          double sl=CalcSL_Short(bid), tp=bid-tpt, lot=EquityLot();
          double slPips = PriceToPips(sl - bid);
-         Print("Scalp SELL | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(bid - tp);
+         string stype  = ClassifySetup("Scalp_Sell", tpPips);
+         Print("Scalp SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"Scalp_Sell"))
          {
             TrackLots(lot);
-            DrawArrow(false, bid, trade.ResultDeal());
-            FireAlert(StringFormat("SELL @%.2f | Scalp | Score %d/9", bid, score));
+            DrawArrow(false, bid, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("Scalp SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | Scalp [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    bid, stype, score, slPips, tpPips));
          }
       }
    }
@@ -1035,12 +1252,17 @@ void CheckEMACross(double &ef[], double &em[], double &es[], double rsi, double 
       {
          double sl=CalcSL_Long(ask), tp=bid+atr*ATR_TP_Multi, lot=EquityLot();
          double slPips = PriceToPips(ask - sl);
-         Print("EMA BUY | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(tp  - ask);
+         string stype  = ClassifySetup("EMA_Buy", tpPips);
+         Print("EMA BUY | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Buy(lot,_Symbol,ask,sl,tp,"EMA_Buy"))
          {
             TrackLots(lot);
-            DrawArrow(true, ask, trade.ResultDeal());
-            FireAlert(StringFormat("BUY @%.2f | EMA Cross | Score %d/9", ask, score));
+            DrawArrow(true, ask, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("EMA BUY  %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("BUY @%.2f | EMA [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    ask, stype, score, slPips, tpPips));
          }
       }
    }
@@ -1052,12 +1274,17 @@ void CheckEMACross(double &ef[], double &em[], double &es[], double rsi, double 
       {
          double sl=CalcSL_Short(bid), tp=ask-atr*ATR_TP_Multi, lot=EquityLot();
          double slPips = PriceToPips(sl - bid);
-         Print("EMA SELL | Score:", score, "/9 | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
+         double tpPips = PriceToPips(bid - tp);
+         string stype  = ClassifySetup("EMA_Sell", tpPips);
+         Print("EMA SELL | Score:", score, "/9 | ", stype, " | Lot:", lot, " | SL:", DoubleToString(slPips,1), "pip");
          if(lot>0 && trade.Sell(lot,_Symbol,bid,sl,tp,"EMA_Sell"))
          {
             TrackLots(lot);
-            DrawArrow(false, bid, trade.ResultDeal());
-            FireAlert(StringFormat("SELL @%.2f | EMA Cross | Score %d/9", bid, score));
+            DrawArrow(false, bid, trade.ResultDeal(), stype, score);
+            lastSetupType = stype;
+            lastSetupInfo = StringFormat("EMA SELL %d/9  TP %d pip  SL %d pip", score, (int)tpPips, (int)slPips);
+            FireAlert(StringFormat("SELL @%.2f | EMA [%s] | Score %d/9 | SL %.1fpip TP %.1fpip",
+                                    bid, stype, score, slPips, tpPips));
          }
       }
    }
@@ -1226,6 +1453,7 @@ void OnTick()
    UpdateElliottWave();
    UpdateTrendlines();
    UpdateSnDZones();
+   DrawElliottCycles();
 
    // Compute current confluence for dashboard (direction = bullish structure preferred)
    bool dirLong = (bullishStructure || (!bearishStructure && (ask >= bM)));
@@ -1233,6 +1461,16 @@ void OnTick()
                                    sK, sD, bU, bL, bM, mM, mS, bid, ask);
    lastConfShown  = curScore;
    lastConfIsLong = dirLong;
+
+   // Preview setup type if no trade yet (based on ATR-derived TP projection)
+   if(CountOpenTrades() == 0)
+   {
+      double projTpPips = PriceToPips(atr * ATR_TP_Multi);
+      string projType   = ClassifySetup("EW_Preview", projTpPips);
+      lastSetupType = projType;
+      lastSetupInfo = StringFormat("Preview  %s  proj TP %d pip (ATR %.2f)",
+                                    dirLong ? "LONG" : "SHORT", (int)projTpPips, atr);
+   }
 
    CheckElliottEntry(emaFast[1],emaMed[1],emaSlow[1],rsi,atr, sK,sD, bU,bL,bM, mM,mS, ask,bid);
    if(ScalpMode) CheckScalpEntry(emaFast[1],emaMed[1],emaSlow[1],rsi, sK,sD, bU,bL,bM, mM,mS, ask,bid);
