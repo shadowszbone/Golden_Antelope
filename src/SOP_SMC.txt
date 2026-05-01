@@ -1,0 +1,46 @@
+SOP ni guna Smart SMC kau: OB/SnD/SnR zone, BOS/CHoCH, FVG, PDH/PDL/Equilibrium.
+
+Rule Utama
+Jangan entry semata-mata sebab box muncul. Entry hanya bila price datang balik ke zone valid dan bagi confirmation.
+
+Buy Setup
+
+Bias bullish: price buat BOS naik atau CHoCH bullish.
+Tunggu price retrace ke Bullish OB / demand zone, lagi cantik kalau bawah Equilibrium atau area discount.
+Entry bila ada salah satu confirmation:
+price sweep low kecil dalam zone kemudian reject
+candle close bullish keluar dari zone
+M1/M5 buat mini CHoCH bullish
+price tap FVG dekat demand lalu reject
+Entry:
+safe: selepas candle confirmation close
+better: retest semula zone/FVG selepas mini CHoCH
+SL:
+bawah low Bullish OB
+tambah buffer: spread + sedikit ruang, contoh 1-3 candle wick atau 0.1-0.25 ATR
+TP:
+TP1 dekat Equilibrium
+TP2 previous high / liquidity high
+TP3 Bearish OB atau PDH
+Sell Setup
+
+Bias bearish: price buat BOS turun atau CHoCH bearish.
+Tunggu price retrace ke Bearish OB / supply zone, lagi cantik kalau atas Equilibrium atau premium.
+Entry bila ada confirmation:
+price sweep high kecil dalam zone kemudian reject
+candle close bearish keluar dari zone
+M1/M5 buat mini CHoCH bearish
+price tap FVG dekat supply lalu reject
+SL:
+atas high Bearish OB
+tambah buffer: spread + wick ruang kecil
+TP:
+TP1 Equilibrium
+TP2 previous low / liquidity low
+TP3 Bullish OB atau PDL
+Zone Invalid
+
+Bullish OB invalid kalau candle close bawah zone low.
+Bearish OB invalid kalau candle close atas zone high.
+Kalau zone dah disentuh banyak kali, quality turun. Best entry biasanya first tap atau second tap sahaja.
+Kalau zone terlalu besar sampai SL jauh, skip atau refine di lower timeframe

@@ -1,0 +1,21 @@
+SOP Entry
+
+Tunggu indicator draw trendline valid.
+
+Biru = cari buy sahaja.
+Merah = cari sell sahaja.
+Tunggu fibo + entry box muncul.
+
+Buy: harga retrace masuk Entry Zone Buy antara 50.0 - 61.8.
+Sell: harga retrace masuk Entry Zone Sell antara 50.0 - 61.8.
+Entry jangan terus blindly.
+
+Buy: tunggu rejection dalam zone, kemudian candle close semula ke atas 61.8 atau 50.0.
+Sell: tunggu rejection dalam zone, kemudian candle close semula ke bawah 61.8 atau 50.0.
+Setup invalid kalau harga break level 100.0 sebelum entry.
+
+SOP SL
+
+Buy SL: bawah swing low / bawah fibo 100.0, tambah buffer spread + sedikit ruang.
+Sell SL: atas swing high / atas fibo 100.0, tambah buffer spread + sedikit ruang.
+Jangan tarik SL makin jauh bila trade dah running. Kalau SL kena, setup tu tamat.

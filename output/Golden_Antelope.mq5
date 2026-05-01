@@ -1,0 +1,1195 @@
+//+------------------------------------------------------------------+
+//|                 GOLDEN ANTELOPE EA v1.0 — HYBRID SYSTEM          |
+//|   Scalping + Intraday + Swing | XAUUSD M5 | 1 pip = 0.1          |
+//|                                                                  |
+//|   INLINED logic (no external indicator, no iCustom, no resource):|
+//|     - Smart Trendline  (Bull=Blue / Bear=Red + Fib 50-61.8 zone) |
+//|     - Smart SMC        (BOS/CHoCH + OB zones + FVG + PDH/PDL/EQ) |
+//|                                                                  |
+//|   Confluence: 10 logics total (5+ for entry)                     |
+//|   Trailing: +70pip => SL to +20pip   +100pip => trail 40pip step |
+//|   NO fixed TP — trailing only.                                   |
+//+------------------------------------------------------------------+
+#property copyright   "Golden Antelope EA v1.0"
+#property version     "1.00"
+#property description "Golden Antelope | Hybrid Scalp/Intraday/Swing | Inlined Smart SMC + Smart TL"
+#property strict
+
+#include <Trade\Trade.mqh>
+#include <Trade\PositionInfo.mqh>
+
+CTrade         trade;
+CPositionInfo  posInfo;
+
+enum ENUM_HYBRID_MODE { MODE_AUTO, MODE_SCALPING, MODE_INTRADAY, MODE_SWING };
+
+//============================================================
+//  INPUTS
+//============================================================
+
+input group "=== HYBRID MODE ==="
+input ENUM_HYBRID_MODE HybridMode = MODE_AUTO;   // AUTO = pick by ATR; or force one
+
+input group "=== RISK MANAGEMENT ==="
+input double   MaxDailyLossPct   = 5.0;
+input int      MaxOpenTrades     = 6;
+input int      EntryCooldownSec  = 60;          // Overridden by hybrid mode if AUTO
+
+input group "=== 3-PHASE TRAILING (no fixed TP) ==="
+input bool     UseTrailing       = true;
+input int      Phase2_TriggerPips = 70;          // When profit >= 70 pip
+input int      Phase2_SL_OffsetPips = 20;        // SL moves to entry +20 pip (BE+20)
+input int      Phase3_TriggerPips = 100;         // When profit >= 100 pip
+input int      Phase3_TrailStepPips = 40;        // Trail 40 pip behind current price
+
+input group "=== STOP LOSS ==="
+input int      MaxSL_Pips        = 100;          // Hard cap
+input int      SL_Buffer_Pips    = 12;           // Buffer beyond swing/zone
+
+input group "=== EQUITY LOT SIZING ==="
+input double   LotBase_Equity    = 500.0;
+input double   LotStep_Equity    = 400.0;
+input double   LotBase_Size      = 0.01;
+input double   LotStep_Size      = 0.01;
+input double   LotMax            = 0.15;
+
+input group "=== CONFLUENCE (10 logics) ==="
+input int      MinConfluence     = 5;            // Out of 10 — overridden if AUTO
+
+input group "=== SMART TRENDLINE (inlined) ==="
+input int      TL_SwingLength    = 5;
+input int      TL_Lookback       = 300;
+input int      TL_MinRangePts    = 200;          // Min impulse range in points (pip=10pts)
+input int      TL_AnchorSearch   = 150;
+input int      TL_SetupTouchBars = 6;
+input int      TL_TolerancePts   = 80;
+input color    TL_BullColor      = clrDodgerBlue;
+input color    TL_BearColor      = clrRed;
+input color    TL_ZoneBuyColor   = C'0,80,180';
+input color    TL_ZoneSellColor  = C'180,30,30';
+
+input group "=== SMART SMC (inlined) ==="
+input int      SMC_SwingLen      = 5;
+input int      SMC_StructLookback= 80;
+input int      SMC_OB_Pivot      = 4;
+input int      SMC_OB_Confirm    = 5;
+input double   SMC_OB_DispATR    = 1.2;          // Displacement = ATR * this
+input int      SMC_OB_BaseWindow = 3;
+input int      SMC_FVG_Lookback  = 60;
+input int      SMC_PD_Lookback   = 120;
+input color    SMC_BullOBColor   = C'40,150,90';
+input color    SMC_BearOBColor   = C'180,60,60';
+input color    SMC_BullFVGColor  = C'40,120,70';
+input color    SMC_BearFVGColor  = C'150,50,50';
+
+input group "=== CORE INDICATORS ==="
+input int      EMA_Fast          = 8;
+input int      EMA_Medium        = 21;
+input int      EMA_Slow          = 50;
+input int      RSI_Period        = 14;
+input int      Stoch_K           = 14;
+input int      Stoch_D           = 3;
+input int      Stoch_Slow        = 3;
+input int      MACD_Fast         = 12;
+input int      MACD_Slow         = 26;
+input int      MACD_Signal       = 9;
+input int      ATR_Period        = 14;
+
+input group "=== DASHBOARD ==="
+input bool     ShowDashboard     = true;
+input bool     ShowCandleTimer   = true;
+input bool     ShowPanelOutline  = true;
+input color    DashBgColor       = C'18,18,25';
+input color    DashBorderColor   = clrGold;
+input string   DashFont          = "Arial Bold";
+input int      DashFontSize      = 9;
+
+input group "=== CANDLE COLORS ==="
+input bool     CustomCandleColor = true;
+input color    BullCandleColor   = clrDodgerBlue;
+input color    BearCandleColor   = clrRed;
+
+input group "=== ARROW & ALERT ==="
+input bool     ShowArrow         = true;
+input bool     ShowEntrySLLines  = true;
+input bool     EnableAlertPopup  = true;
+input bool     EnableAlertSound  = true;
+input string   AlertSoundFile    = "alert.wav";
+
+input group "=== VISUALS (background draws) ==="
+input bool     ShowSmartTL       = true;
+input bool     ShowSmartTL_Fibo  = true;
+input bool     ShowSMC_OB        = true;
+input bool     ShowSMC_FVG       = true;
+input bool     ShowSMC_PD        = true;
+input bool     HideGridLines     = true;
+
+input int      MagicNumber       = 20260130;
+
+//============================================================
+//  GLOBALS
+//============================================================
+int      hEMAF, hEMAM, hEMAS, hRSI, hStoch, hMACD, hATR;
+double   dailyStartBal = 0;
+datetime lastBarTime = 0;
+datetime lastEntryTime = 0;
+double   dailyLots = 0, monthlyLots = 0;
+datetime lastDayReset = 0, lastMonthReset = 0;
+string   PRE = "GANT_";
+
+// Hybrid active settings (set in OnTick based on HybridMode)
+int      actMinConf;
+int      actCooldown;
+string   actModeName = "AUTO";
+
+// Smart Trendline state
+int      tlDir = 0;   // +1 bull, -1 bear, 0 none
+double   tlAnchorHi = 0, tlAnchorLo = 0;
+double   tlFib50 = 0, tlFib618 = 0, tlFib100 = 0;
+bool     tlSetupActive = false;
+bool     tlSetupLong = false;
+int      tlTouchBarsAgo = -1;
+
+// Smart SMC state
+double   smcLastBullOB_H = 0, smcLastBullOB_L = 0;
+double   smcLastBearOB_H = 0, smcLastBearOB_L = 0;
+datetime smcLastBullOB_T = 0, smcLastBearOB_T = 0;
+int      smcStructDir = 0;   // +1 bull, -1 bear (trend)
+int      smcLastBreak = 0;   // +1 bull BOS/CHoCH, -1 bear
+bool     smcLastBreakIsCHoCH = false;
+double   smcLastFVGBull_H = 0, smcLastFVGBull_L = 0;
+double   smcLastFVGBear_H = 0, smcLastFVGBear_L = 0;
+double   smcPDH = 0, smcPDL = 0, smcEquilibrium = 0;
+
+// Dashboard state
+int      lastConfShown = 0;
+bool     lastConfIsLong = true;
+string   lastSetupType = "---";
+
+//============================================================
+//  PIP HELPERS (1 pip = 0.1 for XAUUSD 2-digit)
+//============================================================
+double PipSize()
+{
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   if(digits == 3 || digits == 5) return 10.0 * _Point;
+   if(digits == 2) return 10.0 * _Point;   // XAUUSD: 0.01 pt * 10 = 0.1 pip
+   return _Point;
+}
+double PipsToPrice(double pips) { return pips * PipSize(); }
+double PriceToPips(double pr)   { return pr / PipSize(); }
+
+//============================================================
+//  EQUITY-BASED LOT
+//============================================================
+double EquityLot()
+{
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   double lot = LotBase_Size;
+   if(equity >= LotBase_Equity)
+   {
+      double steps = MathFloor((equity - LotBase_Equity) / LotStep_Equity) + 1;
+      lot = LotBase_Size + steps * LotStep_Size;
+   }
+   lot = MathMin(lot, LotMax);
+   double ls = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double mn = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double mx = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   lot = MathFloor(lot / ls) * ls;
+   lot = MathMax(lot, mn);
+   lot = MathMin(lot, mx);
+   return lot;
+}
+
+//============================================================
+//  HYBRID MODE APPLIER  (auto-pick by ATR volatility)
+//============================================================
+void ApplyHybridMode(double atrVal)
+{
+   ENUM_HYBRID_MODE mode = HybridMode;
+   if(mode == MODE_AUTO)
+   {
+      // ATR expressed in pips for XAUUSD M5 (pip = 0.1)
+      double atrPips = PriceToPips(atrVal);
+      if(atrPips <= 8)       mode = MODE_SCALPING;
+      else if(atrPips <= 20) mode = MODE_INTRADAY;
+      else                    mode = MODE_SWING;
+   }
+   if(mode == MODE_SCALPING)       { actMinConf=4; actCooldown=30;  actModeName="SCALPING"; }
+   else if(mode == MODE_INTRADAY)  { actMinConf=5; actCooldown=60;  actModeName="INTRADAY"; }
+   else                             { actMinConf=6; actCooldown=120; actModeName="SWING"; }
+   if(MinConfluence > 0) actMinConf  = MinConfluence;       // user override if set
+   if(EntryCooldownSec > 0) actCooldown = EntryCooldownSec;
+}
+
+//============================================================
+//  SMART TRENDLINE (INLINED) — detect bull/bear trend + Fibo zone
+//============================================================
+void DetectSmartTrendline()
+{
+   tlDir = 0; tlAnchorHi = 0; tlAnchorLo = 0;
+   tlSetupActive = false; tlTouchBarsAgo = -1;
+
+   int total = iBars(_Symbol, PERIOD_M5);
+   int lookback = MathMin(TL_Lookback, total - TL_SwingLength - 1);
+   if(lookback < 20) return;
+
+   double h[], l[], c[];
+   datetime t[];
+   ArraySetAsSeries(h, true); ArraySetAsSeries(l, true);
+   ArraySetAsSeries(c, true); ArraySetAsSeries(t, true);
+   if(CopyHigh (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, h) < lookback) return;
+   if(CopyLow  (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, l) < lookback) return;
+   if(CopyClose(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, c) < lookback) return;
+   if(CopyTime (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, t) < lookback) return;
+
+   // Collect swings (most recent first)
+   double shP[], slP[];
+   datetime shT[], slT[];
+   int shI[], slI[];
+   ArrayResize(shP, 0); ArrayResize(slP, 0);
+   ArrayResize(shT, 0); ArrayResize(slT, 0);
+   ArrayResize(shI, 0); ArrayResize(slI, 0);
+
+   for(int i = TL_SwingLength; i < lookback - TL_SwingLength; i++)
+   {
+      bool isH = true, isL = true;
+      for(int k = 1; k <= TL_SwingLength; k++)
+      {
+         if(h[i] <= h[i-k] || h[i] <= h[i+k]) isH = false;
+         if(l[i] >= l[i-k] || l[i] >= l[i+k]) isL = false;
+         if(!isH && !isL) break;
+      }
+      if(isH) { int n=ArraySize(shP); ArrayResize(shP,n+1); ArrayResize(shT,n+1); ArrayResize(shI,n+1);
+                 shP[n]=h[i]; shT[n]=t[i]; shI[n]=i; }
+      if(isL) { int n=ArraySize(slP); ArrayResize(slP,n+1); ArrayResize(slT,n+1); ArrayResize(slI,n+1);
+                 slP[n]=l[i]; slT[n]=t[i]; slI[n]=i; }
+   }
+
+   // Detect bull trend: 3 ascending swing lows
+   if(ArraySize(slP) >= 3)
+   {
+      for(int i = 0; i < ArraySize(slP)-2; i++)
+         if(slP[i] > slP[i+1] && slP[i+1] > slP[i+2])
+         { tlDir = +1; break; }
+   }
+   // Detect bear trend: 3 descending swing highs (takes priority of most recent)
+   if(ArraySize(shP) >= 3)
+   {
+      for(int i = 0; i < ArraySize(shP)-2; i++)
+         if(shP[i] < shP[i+1] && shP[i+1] < shP[i+2])
+         {
+            // Use whichever is more recent
+            if(tlDir == 0) tlDir = -1;
+            else
+            {
+               int bullIdx = (ArraySize(slP) > 0) ? slI[0] : 999999;
+               int bearIdx = shI[0];
+               if(bearIdx < bullIdx) tlDir = -1;  // bear pivot more recent
+            }
+            break;
+         }
+   }
+
+   // Compute Fib impulse (for zone)
+   double minR = TL_MinRangePts * _Point;
+   if(tlDir == +1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
+   {
+      // Buy zone: find anchorHigh -> anchorLow impulse (pullback zone)
+      double bestH = 0, bestL = 0;
+      for(int hi = 0; hi < ArraySize(shP); hi++)
+         for(int li = 0; li < ArraySize(slP); li++)
+         {
+            if(slI[li] < shI[hi] && (shI[hi] - slI[li]) <= TL_AnchorSearch)
+            {
+               if(shP[hi] - slP[li] >= minR && shP[hi] > bestH)
+               { bestH = shP[hi]; bestL = slP[li]; }
+            }
+         }
+      if(bestH > 0)
+      {
+         tlAnchorHi = bestH; tlAnchorLo = bestL;
+         double range = bestH - bestL;
+         tlFib50  = bestH - range * 0.500;
+         tlFib618 = bestH - range * 0.618;
+         tlFib100 = bestL;
+      }
+   }
+   else if(tlDir == -1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
+   {
+      double bestH = 0, bestL = 1e18;
+      for(int li = 0; li < ArraySize(slP); li++)
+         for(int hi = 0; hi < ArraySize(shP); hi++)
+         {
+            if(shI[hi] < slI[li] && (slI[li] - shI[hi]) <= TL_AnchorSearch)
+            {
+               if(shP[hi] - slP[li] >= minR && slP[li] < bestL)
+               { bestH = shP[hi]; bestL = slP[li]; }
+            }
+         }
+      if(bestL < 1e18)
+      {
+         tlAnchorHi = bestH; tlAnchorLo = bestL;
+         double range = bestH - bestL;
+         tlFib50  = bestL + range * 0.500;
+         tlFib618 = bestL + range * 0.618;
+         tlFib100 = bestH;
+      }
+   }
+
+   // Check setup active (price touched Fib zone in last N bars)
+   double tol = TL_TolerancePts * _Point;
+   if(tlFib50 > 0 && tlFib618 > 0)
+   {
+      double zTop = MathMax(tlFib50, tlFib618);
+      double zBot = MathMin(tlFib50, tlFib618);
+      for(int i = 0; i <= TL_SetupTouchBars && i < lookback; i++)
+      {
+         if(h[i] >= zBot - tol && l[i] <= zTop + tol)
+         { tlSetupActive = true; tlTouchBarsAgo = i; break; }
+      }
+      tlSetupLong = (tlDir == +1);
+   }
+
+   if(ShowSmartTL) DrawSmartTL();
+}
+
+void DrawSmartTL()
+{
+   // Clear old
+   for(int k = ObjectsTotal(0)-1; k >= 0; k--)
+   { string nm = ObjectName(0,k);
+     if(StringFind(nm, PRE+"TL_") == 0 || StringFind(nm, PRE+"FIB_") == 0) ObjectDelete(0, nm); }
+
+   if(tlDir == 0 || tlAnchorHi == 0 || tlAnchorLo == 0) return;
+
+   datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
+   datetime tExt = tNow + PeriodSeconds(PERIOD_M5) * 12;
+
+   // Line from anchor low to anchor high (or vice versa)
+   string ln = PRE+"TL_LINE";
+   datetime tA = (tlDir == +1) ? iTime(_Symbol, PERIOD_M5, 5) : iTime(_Symbol, PERIOD_M5, 5);
+   // Just draw a label line at tlFib100 level & tlFib50/618 levels
+   // Keep simple: draw 3 horizontal lines Fib50 Fib618 Fib100 spanning current region
+   if(ShowSmartTL_Fibo)
+   {
+      color zc = (tlDir == +1) ? TL_ZoneBuyColor : TL_ZoneSellColor;
+      // Zone rectangle 50-61.8
+      string rn = PRE+"FIB_ZONE";
+      datetime tStart = iTime(_Symbol, PERIOD_M5, MathMin(20, iBars(_Symbol,PERIOD_M5)-1));
+      ObjectCreate(0, rn, OBJ_RECTANGLE, 0, tStart, tlFib50, tExt, tlFib618);
+      ObjectSetInteger(0, rn, OBJPROP_COLOR, zc);
+      ObjectSetInteger(0, rn, OBJPROP_FILL, true);
+      ObjectSetInteger(0, rn, OBJPROP_BACK, true);
+      ObjectSetInteger(0, rn, OBJPROP_SELECTABLE, false);
+
+      // 100 level (SL reference)
+      string l100 = PRE+"FIB_100";
+      ObjectCreate(0, l100, OBJ_TREND, 0, tStart, tlFib100, tExt, tlFib100);
+      ObjectSetInteger(0, l100, OBJPROP_COLOR, (tlDir==+1)?TL_BullColor:TL_BearColor);
+      ObjectSetInteger(0, l100, OBJPROP_STYLE, STYLE_DOT);
+      ObjectSetInteger(0, l100, OBJPROP_RAY_RIGHT, false);
+      ObjectSetInteger(0, l100, OBJPROP_WIDTH, 1);
+      ObjectSetInteger(0, l100, OBJPROP_SELECTABLE, false);
+   }
+}
+
+//============================================================
+//  SMART SMC (INLINED)
+//============================================================
+void DetectSmartSMC(double atrVal)
+{
+   smcLastBullOB_H=0; smcLastBullOB_L=0;
+   smcLastBearOB_H=0; smcLastBearOB_L=0;
+   smcLastBullOB_T=0; smcLastBearOB_T=0;
+   smcStructDir=0; smcLastBreak=0; smcLastBreakIsCHoCH=false;
+   smcLastFVGBull_H=0; smcLastFVGBull_L=0;
+   smcLastFVGBear_H=0; smcLastFVGBear_L=0;
+   smcPDH=0; smcPDL=0; smcEquilibrium=0;
+
+   int total = iBars(_Symbol, PERIOD_M5);
+   int need  = MathMax(SMC_StructLookback, MathMax(SMC_FVG_Lookback, SMC_PD_Lookback)) + 10;
+   if(total < need) return;
+
+   double o[], h[], l[], c[];
+   datetime t[];
+   ArraySetAsSeries(o,true); ArraySetAsSeries(h,true); ArraySetAsSeries(l,true);
+   ArraySetAsSeries(c,true); ArraySetAsSeries(t,true);
+   if(CopyOpen (_Symbol, PERIOD_M5, 0, need, o) < need) return;
+   if(CopyHigh (_Symbol, PERIOD_M5, 0, need, h) < need) return;
+   if(CopyLow  (_Symbol, PERIOD_M5, 0, need, l) < need) return;
+   if(CopyClose(_Symbol, PERIOD_M5, 0, need, c) < need) return;
+   if(CopyTime (_Symbol, PERIOD_M5, 0, need, t) < need) return;
+
+   //------ Structure swings ------
+   double shP[], slP[];
+   datetime shT[], slT[];
+   int shI[], slI[];
+   for(int i = SMC_SwingLen; i < SMC_StructLookback - SMC_SwingLen; i++)
+   {
+      bool isH=true, isL=true;
+      for(int k=1;k<=SMC_SwingLen;k++)
+      { if(h[i]<=h[i-k]||h[i]<=h[i+k]) isH=false; if(l[i]>=l[i-k]||l[i]>=l[i+k]) isL=false; if(!isH&&!isL) break; }
+      if(isH){ int n=ArraySize(shP); ArrayResize(shP,n+1); ArrayResize(shT,n+1); ArrayResize(shI,n+1);
+                shP[n]=h[i]; shT[n]=t[i]; shI[n]=i; }
+      if(isL){ int n=ArraySize(slP); ArrayResize(slP,n+1); ArrayResize(slT,n+1); ArrayResize(slI,n+1);
+                slP[n]=l[i]; slT[n]=t[i]; slI[n]=i; }
+   }
+
+   // Trend from most recent 2 swing highs
+   if(ArraySize(shP) >= 2) smcStructDir = (shP[0] > shP[1]) ? +1 : -1;
+
+   // Determine last BOS/CHoCH
+   if(ArraySize(shP) >= 2 && ArraySize(slP) >= 2)
+   {
+      bool newHH = (shP[0] > shP[1]);
+      bool newLL = (slP[0] < slP[1]);
+      // Pick most recent event (smaller index = more recent)
+      int hEventIdx = (ArraySize(shP)>0) ? shI[0] : 999999;
+      int lEventIdx = (ArraySize(slP)>0) ? slI[0] : 999999;
+      if(hEventIdx < lEventIdx)
+      {
+         // High event most recent
+         if(newHH) { smcLastBreak = +1; smcLastBreakIsCHoCH = (smcStructDir < 0); }
+         else      { smcLastBreak = -1; smcLastBreakIsCHoCH = (smcStructDir > 0); }
+      }
+      else
+      {
+         if(newLL) { smcLastBreak = -1; smcLastBreakIsCHoCH = (smcStructDir > 0); }
+         else      { smcLastBreak = +1; smcLastBreakIsCHoCH = (smcStructDir < 0); }
+      }
+   }
+
+   //------ Order Blocks ------
+   double minMove = atrVal * SMC_OB_DispATR;
+   for(int i = SMC_OB_Pivot; i < SMC_StructLookback - SMC_OB_Pivot; i++)
+   {
+      // bullish OB: swing low + bullish displacement after
+      bool swL=true;
+      for(int k=1;k<=SMC_OB_Pivot;k++) if(l[i]>=l[i-k]||l[i]>l[i+k]) { swL=false; break; }
+      if(swL)
+      {
+         int end = MathMax(0, i - SMC_OB_Confirm);
+         for(int j = i-1; j >= end; j--)
+            if(h[j] - l[i] >= minMove && c[j] > h[i])
+            {
+               // Find base candle = bearish candle with lowest low in window around i
+               int base = i;
+               double bestLow = l[i];
+               int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
+               for(int b = w1; b <= w2; b++)
+                  if(c[b] <= o[b] && l[b] < bestLow) { bestLow = l[b]; base = b; }
+               double obL = l[base], obH = MathMax(o[base], c[base]);
+               // Invalidation: any subsequent candle close below zone low?
+               bool inv = false;
+               for(int x = base-1; x >= 0; x--) if(c[x] < obL) { inv = true; break; }
+               if(!inv && smcLastBullOB_H == 0)
+               {
+                  smcLastBullOB_H = obH; smcLastBullOB_L = obL; smcLastBullOB_T = t[base];
+                  if(ShowSMC_OB) DrawSMC_OB("BULL_OB", t[base], obH, obL, SMC_BullOBColor);
+               }
+               break;
+            }
+      }
+      // bearish OB
+      bool swH=true;
+      for(int k=1;k<=SMC_OB_Pivot;k++) if(h[i]<=h[i-k]||h[i]<h[i+k]) { swH=false; break; }
+      if(swH)
+      {
+         int end = MathMax(0, i - SMC_OB_Confirm);
+         for(int j = i-1; j >= end; j--)
+            if(h[i] - l[j] >= minMove && c[j] < l[i])
+            {
+               int base = i;
+               double bestHigh = h[i];
+               int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
+               for(int b = w1; b <= w2; b++)
+                  if(c[b] >= o[b] && h[b] > bestHigh) { bestHigh = h[b]; base = b; }
+               double obH = h[base], obL = MathMin(o[base], c[base]);
+               bool inv = false;
+               for(int x = base-1; x >= 0; x--) if(c[x] > obH) { inv = true; break; }
+               if(!inv && smcLastBearOB_H == 0)
+               {
+                  smcLastBearOB_H = obH; smcLastBearOB_L = obL; smcLastBearOB_T = t[base];
+                  if(ShowSMC_OB) DrawSMC_OB("BEAR_OB", t[base], obH, obL, SMC_BearOBColor);
+               }
+               break;
+            }
+      }
+      if(smcLastBullOB_H > 0 && smcLastBearOB_H > 0) break;
+   }
+
+   //------ FVG (3-candle pattern) ------
+   int fvgLB = MathMin(SMC_FVG_Lookback, total - 3);
+   for(int i = 1; i < fvgLB; i++)
+   {
+      // Bullish FVG: high[i+1] < low[i-1]
+      if(h[i+1] < l[i-1] && smcLastFVGBull_H == 0)
+      {
+         double gH = l[i-1], gL = h[i+1];
+         // Check not filled
+         bool filled = false;
+         for(int j = i-1; j >= 0; j--) if(l[j] <= gL) { filled = true; break; }
+         if(!filled)
+         {
+            smcLastFVGBull_H = gH; smcLastFVGBull_L = gL;
+            if(ShowSMC_FVG) DrawSMC_FVG("BULL_FVG", t[i+1], gH, gL, SMC_BullFVGColor);
+         }
+      }
+      // Bearish FVG: low[i+1] > high[i-1]
+      if(l[i+1] > h[i-1] && smcLastFVGBear_H == 0)
+      {
+         double gH = l[i+1], gL = h[i-1];
+         bool filled = false;
+         for(int j = i-1; j >= 0; j--) if(h[j] >= gH) { filled = true; break; }
+         if(!filled)
+         {
+            smcLastFVGBear_H = gH; smcLastFVGBear_L = gL;
+            if(ShowSMC_FVG) DrawSMC_FVG("BEAR_FVG", t[i+1], gH, gL, SMC_BearFVGColor);
+         }
+      }
+      if(smcLastFVGBull_H > 0 && smcLastFVGBear_H > 0) break;
+   }
+
+   //------ PDH / PDL / Equilibrium ------
+   int pdLB = MathMin(SMC_PD_Lookback, total);
+   int iH = ArrayMaximum(h, 0, pdLB);
+   int iL = ArrayMinimum(l, 0, pdLB);
+   if(iH >= 0 && iL >= 0)
+   {
+      smcPDH = h[iH]; smcPDL = l[iL];
+      smcEquilibrium = smcPDL + (smcPDH - smcPDL) * 0.5;
+      if(ShowSMC_PD) DrawSMC_PD();
+   }
+}
+
+void DrawSMC_OB(string tag, datetime tStart, double zH, double zL, color c)
+{
+   string nm = PRE + "SMC_" + tag;
+   ObjectDelete(0, nm);
+   datetime tEnd = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 30;
+   ObjectCreate(0, nm, OBJ_RECTANGLE, 0, tStart, zH, tEnd, zL);
+   ObjectSetInteger(0, nm, OBJPROP_COLOR, c);
+   ObjectSetInteger(0, nm, OBJPROP_FILL, true);
+   ObjectSetInteger(0, nm, OBJPROP_BACK, true);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+}
+void DrawSMC_FVG(string tag, datetime tStart, double zH, double zL, color c)
+{
+   string nm = PRE + "SMC_" + tag;
+   ObjectDelete(0, nm);
+   datetime tEnd = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 20;
+   ObjectCreate(0, nm, OBJ_RECTANGLE, 0, tStart, zH, tEnd, zL);
+   ObjectSetInteger(0, nm, OBJPROP_COLOR, c);
+   ObjectSetInteger(0, nm, OBJPROP_FILL, true);
+   ObjectSetInteger(0, nm, OBJPROP_BACK, true);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+}
+void DrawSMC_PD()
+{
+   string nh = PRE+"SMC_PDH", nl = PRE+"SMC_PDL", ne = PRE+"SMC_EQ";
+   ObjectDelete(0, nh); ObjectDelete(0, nl); ObjectDelete(0, ne);
+   if(smcPDH > 0) { ObjectCreate(0, nh, OBJ_HLINE, 0, 0, smcPDH);
+     ObjectSetInteger(0, nh, OBJPROP_COLOR, clrOrange); ObjectSetInteger(0, nh, OBJPROP_STYLE, STYLE_DASH);
+     ObjectSetInteger(0, nh, OBJPROP_WIDTH, 1); ObjectSetInteger(0, nh, OBJPROP_SELECTABLE, false); }
+   if(smcPDL > 0) { ObjectCreate(0, nl, OBJ_HLINE, 0, 0, smcPDL);
+     ObjectSetInteger(0, nl, OBJPROP_COLOR, clrOrange); ObjectSetInteger(0, nl, OBJPROP_STYLE, STYLE_DASH);
+     ObjectSetInteger(0, nl, OBJPROP_WIDTH, 1); ObjectSetInteger(0, nl, OBJPROP_SELECTABLE, false); }
+   if(smcEquilibrium > 0) { ObjectCreate(0, ne, OBJ_HLINE, 0, 0, smcEquilibrium);
+     ObjectSetInteger(0, ne, OBJPROP_COLOR, clrGray); ObjectSetInteger(0, ne, OBJPROP_STYLE, STYLE_DOT);
+     ObjectSetInteger(0, ne, OBJPROP_WIDTH, 1); ObjectSetInteger(0, ne, OBJPROP_SELECTABLE, false); }
+}
+
+//============================================================
+//  PRICE ACTION
+//============================================================
+bool IsPinBarBull(int s=1)
+{
+   double o=iOpen(_Symbol,PERIOD_M5,s), h=iHigh(_Symbol,PERIOD_M5,s),
+          l=iLow(_Symbol,PERIOD_M5,s),  c=iClose(_Symbol,PERIOD_M5,s);
+   double body=MathAbs(c-o); if(body==0) return false;
+   double lw=MathMin(o,c)-l, uw=h-MathMax(o,c);
+   return (lw >= body*2.0 && uw <= body*0.5);
+}
+bool IsPinBarBear(int s=1)
+{
+   double o=iOpen(_Symbol,PERIOD_M5,s), h=iHigh(_Symbol,PERIOD_M5,s),
+          l=iLow(_Symbol,PERIOD_M5,s),  c=iClose(_Symbol,PERIOD_M5,s);
+   double body=MathAbs(c-o); if(body==0) return false;
+   double uw=h-MathMax(o,c), lw=MathMin(o,c)-l;
+   return (uw >= body*2.0 && lw <= body*0.5);
+}
+bool IsBullEngulf(int s=1)
+{
+   double o1=iOpen(_Symbol,PERIOD_M5,s),   c1=iClose(_Symbol,PERIOD_M5,s);
+   double o2=iOpen(_Symbol,PERIOD_M5,s+1), c2=iClose(_Symbol,PERIOD_M5,s+1);
+   return (c1>o1 && c2<o2 && c1>o2 && o1<c2);
+}
+bool IsBearEngulf(int s=1)
+{
+   double o1=iOpen(_Symbol,PERIOD_M5,s),   c1=iClose(_Symbol,PERIOD_M5,s);
+   double o2=iOpen(_Symbol,PERIOD_M5,s+1), c2=iClose(_Symbol,PERIOD_M5,s+1);
+   return (c1<o1 && c2>o2 && c1<o2 && o1>c2);
+}
+
+//============================================================
+//  CONFLUENCE — 10 LOGICS
+//  1.EMA  2.RSI  3.Stoch  4.MACD  5.PA
+//  6.SmartTL direction  7.SmartTL Fib zone touch
+//  8.SMC trend dir (struct)  9.SMC OB touch  10.SMC FVG touch
+//============================================================
+int ConfluenceScore(bool isLong, double ef, double em, double es,
+                    double rsi, double sK, double sD, double mM, double mS,
+                    double bid, double ask)
+{
+   int s = 0;
+   // 1 EMA
+   if(isLong  && ef > em && em > es) s++;
+   if(!isLong && ef < em && em < es) s++;
+   // 2 RSI
+   if(isLong  && rsi > 35 && rsi < 65) s++;
+   if(!isLong && rsi > 35 && rsi < 65) s++;
+   // 3 Stoch
+   if(isLong  && ((sK > sD && sK < 80) || sK < 20)) s++;
+   if(!isLong && ((sK < sD && sK > 20) || sK > 80)) s++;
+   // 4 MACD
+   if(isLong  && mM > mS) s++;
+   if(!isLong && mM < mS) s++;
+   // 5 PA
+   if(isLong  && (IsPinBarBull() || IsBullEngulf())) s++;
+   if(!isLong && (IsPinBarBear() || IsBearEngulf())) s++;
+   // 6 SmartTL direction
+   if(isLong  && tlDir == +1) s++;
+   if(!isLong && tlDir == -1) s++;
+   // 7 SmartTL Fib zone touch (current price inside 50-61.8)
+   if(tlSetupActive && tlFib50 > 0)
+   {
+      double zT = MathMax(tlFib50, tlFib618), zB = MathMin(tlFib50, tlFib618);
+      double tol = TL_TolerancePts * _Point;
+      if(isLong  && tlSetupLong  && bid >= zB-tol && bid <= zT+tol) s++;
+      if(!isLong && !tlSetupLong && ask >= zB-tol && ask <= zT+tol) s++;
+   }
+   // 8 SMC structure
+   if(isLong  && smcStructDir == +1) s++;
+   if(!isLong && smcStructDir == -1) s++;
+   // 9 SMC OB touch
+   double obBuf = PipsToPrice(5);
+   if(isLong && smcLastBullOB_H > 0 &&
+      bid >= smcLastBullOB_L - obBuf && bid <= smcLastBullOB_H + obBuf) s++;
+   if(!isLong && smcLastBearOB_H > 0 &&
+      ask >= smcLastBearOB_L - obBuf && ask <= smcLastBearOB_H + obBuf) s++;
+   // 10 SMC FVG touch
+   if(isLong && smcLastFVGBull_H > 0 &&
+      bid >= smcLastFVGBull_L - obBuf && bid <= smcLastFVGBull_H + obBuf) s++;
+   if(!isLong && smcLastFVGBear_H > 0 &&
+      ask >= smcLastFVGBear_L - obBuf && ask <= smcLastFVGBear_H + obBuf) s++;
+   return s;
+}
+
+//============================================================
+//  SL CALCULATOR  (based on swing / OB / Fib 100)
+//============================================================
+double CalcSL_Long(double entry)
+{
+   double buf = PipsToPrice(SL_Buffer_Pips);
+   double cap = PipsToPrice(MaxSL_Pips);
+   double refs[3];
+   refs[0] = (tlFib100 > 0 && tlDir == +1) ? tlFib100 - buf : 0;
+   refs[1] = (smcLastBullOB_L > 0) ? smcLastBullOB_L - buf : 0;
+   refs[2] = entry - cap;
+   double sl = entry - cap;
+   for(int i=0;i<3;i++) if(refs[i] > 0 && refs[i] > sl && refs[i] < entry) sl = refs[i];
+   if(entry - sl > cap) sl = entry - cap;
+   return NormalizeDouble(sl, _Digits);
+}
+double CalcSL_Short(double entry)
+{
+   double buf = PipsToPrice(SL_Buffer_Pips);
+   double cap = PipsToPrice(MaxSL_Pips);
+   double refs[3];
+   refs[0] = (tlFib100 > 0 && tlDir == -1) ? tlFib100 + buf : 1e18;
+   refs[1] = (smcLastBearOB_H > 0) ? smcLastBearOB_H + buf : 1e18;
+   refs[2] = entry + cap;
+   double sl = entry + cap;
+   for(int i=0;i<3;i++) if(refs[i] < 1e18 && refs[i] < sl && refs[i] > entry) sl = refs[i];
+   if(sl - entry > cap) sl = entry + cap;
+   return NormalizeDouble(sl, _Digits);
+}
+
+//============================================================
+//  3-PHASE TRAILING  (no fixed TP)
+//  Phase 2: profit >= 70 pip → SL = entry + 20 pip (BE+20)
+//  Phase 3: profit >= 100 pip → trail SL 40 pip behind current
+//============================================================
+void ManageTrailing()
+{
+   double ph2T = PipsToPrice(Phase2_TriggerPips);
+   double ph2O = PipsToPrice(Phase2_SL_OffsetPips);
+   double ph3T = PipsToPrice(Phase3_TriggerPips);
+   double ph3S = PipsToPrice(Phase3_TrailStepPips);
+
+   for(int i = PositionsTotal()-1; i >= 0; i--)
+   {
+      if(!posInfo.SelectByIndex(i)) continue;
+      if(posInfo.Magic() != MagicNumber || posInfo.Symbol() != _Symbol) continue;
+      ulong tkt = posInfo.Ticket();
+      double op = posInfo.PriceOpen();
+      double sl = posInfo.StopLoss();
+      double tp = posInfo.TakeProfit();
+
+      if(posInfo.PositionType() == POSITION_TYPE_BUY)
+      {
+         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         double profit = bid - op;
+         if(profit >= ph3T)
+         {
+            double newSL = bid - ph3S;
+            if(newSL > sl) trade.PositionModify(tkt, NormalizeDouble(newSL, _Digits), tp);
+         }
+         else if(profit >= ph2T)
+         {
+            double beSL = op + ph2O;
+            if(beSL > sl) trade.PositionModify(tkt, NormalizeDouble(beSL, _Digits), tp);
+         }
+      }
+      else
+      {
+         double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+         double profit = op - ask;
+         if(profit >= ph3T)
+         {
+            double newSL = ask + ph3S;
+            if(sl == 0 || newSL < sl) trade.PositionModify(tkt, NormalizeDouble(newSL, _Digits), tp);
+         }
+         else if(profit >= ph2T)
+         {
+            double beSL = op - ph2O;
+            if(sl == 0 || beSL < sl) trade.PositionModify(tkt, NormalizeDouble(beSL, _Digits), tp);
+         }
+      }
+   }
+}
+
+//============================================================
+//  CHART STYLE + HIDE EXTERNAL LABELS
+//============================================================
+void ApplyChartStyle()
+{
+   if(HideGridLines) ChartSetInteger(0, CHART_SHOW_GRID, false);
+   if(CustomCandleColor)
+   {
+      ChartSetInteger(0, CHART_COLOR_CHART_UP,    BullCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CHART_DOWN,  BearCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, BullCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, BearCandleColor);
+      ChartSetInteger(0, CHART_COLOR_CHART_LINE,  clrGray);
+   }
+   ChartRedraw();
+}
+
+//============================================================
+//  LABEL HELPER
+//============================================================
+void Lbl(string name, string text, int x, int y, color clr, ENUM_BASE_CORNER corner=CORNER_LEFT_UPPER)
+{
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+   ObjectSetString (0, name, OBJPROP_TEXT,      text);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,     clr);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE,  DashFontSize);
+   ObjectSetString (0, name, OBJPROP_FONT,      DashFont);
+   ObjectSetInteger(0, name, OBJPROP_CORNER,    corner);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN,    true);
+}
+
+void DrawDashboard()
+{
+   if(!ShowDashboard) return;
+   double bal = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equ = AccountInfoDouble(ACCOUNT_EQUITY);
+   double mar = AccountInfoDouble(ACCOUNT_MARGIN);
+   double free= AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double marLvl = (mar > 0) ? equ/mar*100.0 : 0;
+   double dd = (dailyStartBal > 0) ? (dailyStartBal - equ)/dailyStartBal*100.0 : 0;
+   double dPL = equ - dailyStartBal;
+   double tPL = equ - bal;
+   string cur = AccountInfoString(ACCOUNT_CURRENCY);
+   double lot = EquityLot();
+   int open=0; double openLots=0;
+   for(int i=PositionsTotal()-1;i>=0;i--) if(posInfo.SelectByIndex(i)&&posInfo.Magic()==MagicNumber){ open++; openLots+=posInfo.Volume(); }
+
+   // Panel outline
+   if(ShowPanelOutline)
+   {
+      string p = PRE+"PANEL";
+      if(ObjectFind(0,p)<0) ObjectCreate(0,p,OBJ_RECTANGLE_LABEL,0,0,0);
+      ObjectSetInteger(0,p,OBJPROP_XDISTANCE,10);
+      ObjectSetInteger(0,p,OBJPROP_YDISTANCE,10);
+      ObjectSetInteger(0,p,OBJPROP_XSIZE,320);
+      ObjectSetInteger(0,p,OBJPROP_YSIZE,440);
+      ObjectSetInteger(0,p,OBJPROP_BGCOLOR,DashBgColor);
+      ObjectSetInteger(0,p,OBJPROP_BORDER_COLOR,DashBorderColor);
+      ObjectSetInteger(0,p,OBJPROP_BORDER_TYPE,BORDER_FLAT);
+      ObjectSetInteger(0,p,OBJPROP_WIDTH,2);
+      ObjectSetInteger(0,p,OBJPROP_BACK,false);
+      ObjectSetInteger(0,p,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+      ObjectSetInteger(0,p,OBJPROP_SELECTABLE,false);
+   }
+
+   int x=15, y=15, step=DashFontSize+6;
+   color vc=clrWhite, hc=clrGold, gc=clrSilver;
+   color plC=(tPL>=0)?clrLimeGreen:clrTomato;
+   color dplC=(dPL>=0)?clrLimeGreen:clrTomato;
+   color ddC=(dd<=2)?clrLimeGreen:(dd<=4)?clrOrange:clrTomato;
+
+   // Confluence
+   bool canEntry = (lastConfShown >= actMinConf);
+   color cfC = canEntry ? clrLimeGreen : clrTomato;
+   string confTxt = StringFormat("Confluence  %s %d/10 %s",
+                                  lastConfIsLong?"LONG":"SHORT", lastConfShown,
+                                  canEntry?"[ENTRY OK]":"[NO ENTRY]");
+
+   // Mode
+   color mC = (actModeName=="SCALPING")?clrDeepSkyBlue:(actModeName=="INTRADAY")?clrGold:clrMagenta;
+
+   Lbl(PRE+"H0", "GOLDEN ANTELOPE v1.0 | XAUUSD M5", x, y, hc); y+=step+2;
+   Lbl(PRE+"M",  StringFormat("Mode        %s", actModeName), x, y, mC); y+=step;
+   Lbl(PRE+"H1", "-- ACCOUNT ---------------------", x, y, gc); y+=step;
+   Lbl(PRE+"S1", StringFormat("Balance     %s %.2f", cur, bal), x, y, vc); y+=step;
+   Lbl(PRE+"S2", StringFormat("Equity      %s %.2f", cur, equ), x, y, vc); y+=step;
+   Lbl(PRE+"S3", StringFormat("Margin      %s %.2f", cur, mar), x, y, vc); y+=step;
+   Lbl(PRE+"S4", StringFormat("Free Mar    %s %.2f", cur, free), x, y, vc); y+=step;
+   Lbl(PRE+"S5", StringFormat("Margin Lvl  %.1f%%", marLvl), x, y, vc); y+=step;
+   Lbl(PRE+"DD", StringFormat("Drawdown    %.2f%%", dd), x, y, ddC); y+=step;
+   Lbl(PRE+"TPL",StringFormat("Total P/L   %s%.2f %s", (tPL>=0?"+":""),tPL,cur), x, y, plC); y+=step;
+   Lbl(PRE+"DPL",StringFormat("Daily P/L   %s%.2f %s", (dPL>=0?"+":""),dPL,cur), x, y, dplC); y+=step;
+
+   Lbl(PRE+"H2", "-- LOT / TRADES ----------------", x, y, gc); y+=step;
+   Lbl(PRE+"CL", StringFormat("Next Lot    %.2f", lot), x, y, clrYellow); y+=step;
+   Lbl(PRE+"OL", StringFormat("Open Lots   %.2f (%d)", openLots, open), x, y, clrAqua); y+=step;
+   Lbl(PRE+"DL", StringFormat("Today Lots  %.2f", dailyLots), x, y, clrAqua); y+=step;
+
+   Lbl(PRE+"H3", "-- SIGNAL STATE ----------------", x, y, gc); y+=step;
+   Lbl(PRE+"CF", confTxt, x, y, cfC); y+=step;
+   Lbl(PRE+"CFM",StringFormat("Min Conf    %d/10", actMinConf), x, y, gc); y+=step;
+   Lbl(PRE+"TR", StringFormat("Trades      %d / %d", open, MaxOpenTrades), x, y, vc); y+=step;
+
+   Lbl(PRE+"H4", "-- SMART TL + SMC --------------", x, y, gc); y+=step;
+   color tlC = tlDir==+1 ? clrDodgerBlue : tlDir==-1 ? clrRed : clrGray;
+   string tlTxt = tlDir==+1?"BULL (cari BUY)":tlDir==-1?"BEAR (cari SELL)":"NEUTRAL";
+   Lbl(PRE+"TL", StringFormat("Smart TL    %s", tlTxt), x, y, tlC); y+=step;
+   Lbl(PRE+"TLS",StringFormat("Fib Setup   %s", tlSetupActive?(tlSetupLong?"BUY zone":"SELL zone"):"---"), x, y, vc); y+=step;
+   color smcC = smcStructDir==+1?clrLimeGreen:smcStructDir==-1?clrTomato:clrGray;
+   string smcT = smcStructDir==+1?"BULLISH":smcStructDir==-1?"BEARISH":"---";
+   Lbl(PRE+"SMS",StringFormat("SMC Struct  %s", smcT), x, y, smcC); y+=step;
+   string brkT = smcLastBreak==+1?(smcLastBreakIsCHoCH?"BULL CHoCH":"BULL BOS"):
+                 smcLastBreak==-1?(smcLastBreakIsCHoCH?"BEAR CHoCH":"BEAR BOS"):"---";
+   color brkC = (smcLastBreak>=0)?clrLimeGreen:clrTomato;
+   if(smcLastBreak==0) brkC=clrGray;
+   Lbl(PRE+"SMB",StringFormat("Last Break  %s", brkT), x, y, brkC); y+=step;
+}
+
+//============================================================
+//  ARROW & P/L LINES
+//============================================================
+void DrawArrow(bool isBuy, double price, ulong tkt, int score)
+{
+   if(!ShowArrow) return;
+   string nm = PRE+"ARR_"+IntegerToString((int)tkt);
+   datetime t = iTime(_Symbol, PERIOD_M5, 0);
+   ObjectDelete(0, nm);
+   ObjectCreate(0, nm, OBJ_ARROW, 0, t, price);
+   ObjectSetInteger(0, nm, OBJPROP_ARROWCODE, isBuy?233:234);
+   ObjectSetInteger(0, nm, OBJPROP_COLOR, isBuy?clrLime:clrRed);
+   ObjectSetInteger(0, nm, OBJPROP_WIDTH, 3);
+   ObjectSetInteger(0, nm, OBJPROP_ANCHOR, isBuy?ANCHOR_TOP:ANCHOR_BOTTOM);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+
+   string tn = PRE+"ARRT_"+IntegerToString((int)tkt);
+   double off = PipsToPrice(isBuy?-10:10);
+   ObjectDelete(0, tn);
+   ObjectCreate(0, tn, OBJ_TEXT, 0, t, price+off);
+   ObjectSetString (0, tn, OBJPROP_TEXT, StringFormat("%s %s %d/10", isBuy?"BUY":"SELL", actModeName, score));
+   ObjectSetString (0, tn, OBJPROP_FONT, DashFont);
+   ObjectSetInteger(0, tn, OBJPROP_FONTSIZE, DashFontSize);
+   ObjectSetInteger(0, tn, OBJPROP_COLOR, isBuy?clrLime:clrRed);
+   ObjectSetInteger(0, tn, OBJPROP_ANCHOR, isBuy?ANCHOR_LOWER:ANCHOR_UPPER);
+   ObjectSetInteger(0, tn, OBJPROP_SELECTABLE, false);
+}
+
+void DrawEntryAndSL()
+{
+   if(!ShowEntrySLLines) return;
+   // Clear
+   for(int k=ObjectsTotal(0)-1;k>=0;k--)
+   { string nm=ObjectName(0,k);
+     if(StringFind(nm,PRE+"LN_")==0||StringFind(nm,PRE+"SL_")==0||
+        StringFind(nm,PRE+"ENT_")==0||StringFind(nm,PRE+"SLT_")==0||
+        StringFind(nm,PRE+"PLR_")==0) ObjectDelete(0,nm); }
+
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      if(!posInfo.SelectByIndex(i)) continue;
+      if(posInfo.Magic()!=MagicNumber||posInfo.Symbol()!=_Symbol) continue;
+      ulong tkt = posInfo.Ticket();
+      double op = posInfo.PriceOpen();
+      double slp= posInfo.StopLoss();
+      double pl = posInfo.Profit()+posInfo.Swap()+posInfo.Commission();
+      double lots=posInfo.Volume();
+      bool isBuy = (posInfo.PositionType()==POSITION_TYPE_BUY);
+      color entC = isBuy?clrDodgerBlue:clrOrange;
+      color plC  = (pl>=0)?clrLimeGreen:clrTomato;
+      string cur = AccountInfoString(ACCOUNT_CURRENCY);
+
+      // Entry line
+      string ln = PRE+"LN_"+IntegerToString((int)tkt);
+      ObjectCreate(0, ln, OBJ_HLINE, 0, 0, op);
+      ObjectSetDouble(0, ln, OBJPROP_PRICE, op);
+      ObjectSetInteger(0, ln, OBJPROP_COLOR, entC);
+      ObjectSetInteger(0, ln, OBJPROP_WIDTH, 2);
+      ObjectSetInteger(0, ln, OBJPROP_STYLE, STYLE_SOLID);
+      ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, false);
+
+      // Entry info left
+      datetime leftT = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5)*3;
+      string en = PRE+"ENT_"+IntegerToString((int)tkt);
+      ObjectCreate(0, en, OBJ_TEXT, 0, leftT, op);
+      ObjectSetString(0, en, OBJPROP_TEXT, StringFormat("%s %.2f %s", isBuy?"BUY":"SELL", lots, actModeName));
+      ObjectSetString(0, en, OBJPROP_FONT, DashFont);
+      ObjectSetInteger(0, en, OBJPROP_FONTSIZE, DashFontSize);
+      ObjectSetInteger(0, en, OBJPROP_COLOR, entC);
+      ObjectSetInteger(0, en, OBJPROP_ANCHOR, ANCHOR_LEFT);
+      ObjectSetInteger(0, en, OBJPROP_SELECTABLE, false);
+
+      // Live P/L right
+      datetime rightT = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5)*30;
+      string pn = PRE+"PLR_"+IntegerToString((int)tkt);
+      ObjectCreate(0, pn, OBJ_TEXT, 0, rightT, op);
+      ObjectSetString(0, pn, OBJPROP_TEXT, StringFormat(" P/L: %s%.2f %s ", pl>=0?"+":"", pl, cur));
+      ObjectSetString(0, pn, OBJPROP_FONT, DashFont);
+      ObjectSetInteger(0, pn, OBJPROP_FONTSIZE, DashFontSize+1);
+      ObjectSetInteger(0, pn, OBJPROP_COLOR, plC);
+      ObjectSetInteger(0, pn, OBJPROP_ANCHOR, ANCHOR_RIGHT);
+      ObjectSetInteger(0, pn, OBJPROP_SELECTABLE, false);
+
+      // SL line + text
+      if(slp > 0)
+      {
+         string sn = PRE+"SL_"+IntegerToString((int)tkt);
+         ObjectCreate(0, sn, OBJ_HLINE, 0, 0, slp);
+         ObjectSetDouble(0, sn, OBJPROP_PRICE, slp);
+         ObjectSetInteger(0, sn, OBJPROP_COLOR, clrRed);
+         ObjectSetInteger(0, sn, OBJPROP_STYLE, STYLE_DASH);
+         ObjectSetInteger(0, sn, OBJPROP_WIDTH, 2);
+         ObjectSetInteger(0, sn, OBJPROP_SELECTABLE, false);
+
+         double slPips = MathAbs(op - slp)/PipSize();
+         string st = PRE+"SLT_"+IntegerToString((int)tkt);
+         ObjectCreate(0, st, OBJ_TEXT, 0, leftT, slp);
+         ObjectSetString(0, st, OBJPROP_TEXT, StringFormat("SL %.2f (-%d pip)", slp, (int)slPips));
+         ObjectSetString(0, st, OBJPROP_FONT, DashFont);
+         ObjectSetInteger(0, st, OBJPROP_FONTSIZE, DashFontSize);
+         ObjectSetInteger(0, st, OBJPROP_COLOR, clrRed);
+         ObjectSetInteger(0, st, OBJPROP_ANCHOR, ANCHOR_LEFT);
+         ObjectSetInteger(0, st, OBJPROP_SELECTABLE, false);
+      }
+   }
+}
+
+void FireAlert(string msg)
+{
+   if(EnableAlertPopup) Alert("[Golden Antelope] ", msg);
+   if(EnableAlertSound) PlaySound(AlertSoundFile);
+   Print("[ALERT] ", msg);
+}
+
+//============================================================
+//  HELPERS
+//============================================================
+bool HasTrade(ENUM_ORDER_TYPE dir)
+{
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   { if(!posInfo.SelectByIndex(i)) continue;
+     if(posInfo.Magic()!=MagicNumber||posInfo.Symbol()!=_Symbol) continue;
+     if((dir==ORDER_TYPE_BUY&&posInfo.PositionType()==POSITION_TYPE_BUY)||
+        (dir==ORDER_TYPE_SELL&&posInfo.PositionType()==POSITION_TYPE_SELL)) return true; }
+   return false;
+}
+int CountOpen()
+{ int c=0; for(int i=PositionsTotal()-1;i>=0;i--)
+   if(posInfo.SelectByIndex(i)&&posInfo.Magic()==MagicNumber&&posInfo.Symbol()==_Symbol) c++;
+  return c; }
+bool IsDailyLossExceeded()
+{ double equ=AccountInfoDouble(ACCOUNT_EQUITY);
+  return (dailyStartBal > 0 && (dailyStartBal-equ) >= dailyStartBal*(MaxDailyLossPct/100.0)); }
+void ResetDailyBal()
+{ static datetime lr=0; datetime tod=StringToTime(TimeToString(TimeCurrent(),TIME_DATE));
+  if(tod!=lr){dailyStartBal=AccountInfoDouble(ACCOUNT_BALANCE); lr=tod;} }
+void TrackLots(double lot)
+{ MqlDateTime dt,ld,lm; TimeToStruct(TimeCurrent(),dt); TimeToStruct(lastDayReset,ld); TimeToStruct(lastMonthReset,lm);
+  if(dt.day!=ld.day||dt.mon!=ld.mon){dailyLots=0; lastDayReset=TimeCurrent();}
+  if(dt.mon!=lm.mon){monthlyLots=0; lastMonthReset=TimeCurrent();}
+  dailyLots+=lot; monthlyLots+=lot; }
+
+//============================================================
+//  ENTRY LOGIC — Smart TL + SMC driven
+//============================================================
+void TryEntries(double ef, double em, double es, double rsi,
+                double sK, double sD, double mM, double mS,
+                double atrVal, double ask, double bid)
+{
+   // Direction picked from confluence vote between TL + SMC
+   bool tryLong  = (tlDir == +1 || smcStructDir == +1);
+   bool tryShort = (tlDir == -1 || smcStructDir == -1);
+
+   if(tryLong && !HasTrade(ORDER_TYPE_BUY) && CountOpen() < MaxOpenTrades)
+   {
+      int sc = ConfluenceScore(true, ef,em,es,rsi,sK,sD,mM,mS,bid,ask);
+      lastConfShown = sc; lastConfIsLong = true;
+      if(sc >= actMinConf)
+      {
+         double sl = CalcSL_Long(ask);
+         double slPips = PriceToPips(ask - sl);
+         if(slPips <= MaxSL_Pips && slPips >= 5)
+         {
+            double lot = EquityLot();
+            if(lot > 0 && trade.Buy(lot, _Symbol, ask, sl, 0.0, "GAnt_Buy"))
+            {
+               TrackLots(lot); lastEntryTime = TimeCurrent();
+               lastSetupType = actModeName;
+               DrawArrow(true, ask, trade.ResultDeal(), sc);
+               FireAlert(StringFormat("BUY @%.2f | %s | %d/10 | SL %.1fpip",
+                                      ask, actModeName, sc, slPips));
+            }
+         }
+      }
+   }
+   if(tryShort && !HasTrade(ORDER_TYPE_SELL) && CountOpen() < MaxOpenTrades)
+   {
+      int sc = ConfluenceScore(false, ef,em,es,rsi,sK,sD,mM,mS,bid,ask);
+      lastConfShown = sc; lastConfIsLong = false;
+      if(sc >= actMinConf)
+      {
+         double sl = CalcSL_Short(bid);
+         double slPips = PriceToPips(sl - bid);
+         if(slPips <= MaxSL_Pips && slPips >= 5)
+         {
+            double lot = EquityLot();
+            if(lot > 0 && trade.Sell(lot, _Symbol, bid, sl, 0.0, "GAnt_Sell"))
+            {
+               TrackLots(lot); lastEntryTime = TimeCurrent();
+               lastSetupType = actModeName;
+               DrawArrow(false, bid, trade.ResultDeal(), sc);
+               FireAlert(StringFormat("SELL @%.2f | %s | %d/10 | SL %.1fpip",
+                                      bid, actModeName, sc, slPips));
+            }
+         }
+      }
+   }
+}
+
+//============================================================
+//  INIT / DEINIT / ONTICK
+//============================================================
+int OnInit()
+{
+   trade.SetExpertMagicNumber(MagicNumber);
+   trade.SetDeviationInPoints(30);
+   trade.SetTypeFilling(ORDER_FILLING_IOC);
+
+   hEMAF = iMA(_Symbol, PERIOD_M5, EMA_Fast,   0, MODE_EMA, PRICE_CLOSE);
+   hEMAM = iMA(_Symbol, PERIOD_M5, EMA_Medium, 0, MODE_EMA, PRICE_CLOSE);
+   hEMAS = iMA(_Symbol, PERIOD_M5, EMA_Slow,   0, MODE_EMA, PRICE_CLOSE);
+   hRSI  = iRSI(_Symbol, PERIOD_M5, RSI_Period, PRICE_CLOSE);
+   hStoch= iStochastic(_Symbol, PERIOD_M5, Stoch_K, Stoch_D, Stoch_Slow, MODE_SMA, STO_LOWHIGH);
+   hMACD = iMACD(_Symbol, PERIOD_M5, MACD_Fast, MACD_Slow, MACD_Signal, PRICE_CLOSE);
+   hATR  = iATR(_Symbol, PERIOD_M5, ATR_Period);
+
+   if(hEMAF==INVALID_HANDLE||hRSI==INVALID_HANDLE||hStoch==INVALID_HANDLE||
+      hMACD==INVALID_HANDLE||hATR==INVALID_HANDLE)
+   { Print("ERROR: indicator init failed"); return INIT_FAILED; }
+
+   dailyStartBal = AccountInfoDouble(ACCOUNT_BALANCE);
+   lastDayReset  = TimeCurrent();
+   lastMonthReset= TimeCurrent();
+
+   ApplyChartStyle();
+   actMinConf  = MinConfluence;
+   actCooldown = EntryCooldownSec;
+   actModeName = "INIT";
+
+   Print("Golden Antelope v1.0 | Equity: ", AccountInfoDouble(ACCOUNT_EQUITY),
+         " | Pip=", PipSize(), " | Mode=", EnumToString(HybridMode));
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   for(int i=ObjectsTotal(0)-1;i>=0;i--)
+   { string nm=ObjectName(0,i); if(StringFind(nm,PRE)==0) ObjectDelete(0,nm); }
+   ChartSetInteger(0, CHART_SHOW_GRID, true);
+   IndicatorRelease(hEMAF); IndicatorRelease(hEMAM); IndicatorRelease(hEMAS);
+   IndicatorRelease(hRSI);  IndicatorRelease(hStoch);IndicatorRelease(hMACD);
+   IndicatorRelease(hATR);
+   ChartRedraw();
+}
+
+void OnTick()
+{
+   if(UseTrailing) ManageTrailing();
+   DrawEntryAndSL();
+   DrawDashboard();
+
+   datetime cur = iTime(_Symbol, PERIOD_M5, 0);
+   bool newBar = (cur != lastBarTime);
+   lastBarTime = cur;
+
+   // Entry cooldown
+   if((TimeCurrent() - lastEntryTime) < actCooldown) return;
+
+   ResetDailyBal();
+   if(IsDailyLossExceeded()) return;
+   if(CountOpen() >= MaxOpenTrades) return;
+
+   // Read indicator buffers
+   double emaF[], emaM[], emaS[], rsiV[], sKv[], sDv[], mMv[], mSv[], atrV[];
+   ArraySetAsSeries(emaF,true); ArraySetAsSeries(emaM,true); ArraySetAsSeries(emaS,true);
+   ArraySetAsSeries(rsiV,true); ArraySetAsSeries(sKv,true);  ArraySetAsSeries(sDv,true);
+   ArraySetAsSeries(mMv,true);  ArraySetAsSeries(mSv,true);  ArraySetAsSeries(atrV,true);
+   if(CopyBuffer(hEMAF,0,0,2,emaF)<2) return;
+   if(CopyBuffer(hEMAM,0,0,2,emaM)<2) return;
+   if(CopyBuffer(hEMAS,0,0,2,emaS)<2) return;
+   if(CopyBuffer(hRSI, 0,0,2,rsiV)<2) return;
+   if(CopyBuffer(hStoch,0,0,2,sKv)<2) return;
+   if(CopyBuffer(hStoch,1,0,2,sDv)<2) return;
+   if(CopyBuffer(hMACD,0,0,2,mMv)<2) return;
+   if(CopyBuffer(hMACD,1,0,2,mSv)<2) return;
+   if(CopyBuffer(hATR, 0,0,2,atrV)<2) return;
+
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double atrVal = atrV[1];
+
+   ApplyHybridMode(atrVal);
+
+   // Heavy detections: only on new bar
+   if(newBar)
+   {
+      DetectSmartTrendline();
+      DetectSmartSMC(atrVal);
+   }
+
+   // Compute display confluence (direction preference from struct)
+   bool prefLong = (smcStructDir==+1) || (tlDir==+1);
+   int  curScore = ConfluenceScore(prefLong, emaF[1],emaM[1],emaS[1], rsiV[1],sKv[1],sDv[1], mMv[1],mSv[1], bid, ask);
+   lastConfShown  = curScore;
+   lastConfIsLong = prefLong;
+
+   TryEntries(emaF[1],emaM[1],emaS[1], rsiV[1], sKv[1],sDv[1], mMv[1],mSv[1], atrVal, ask, bid);
+}
+
+//+------------------------------------------------------------------+
+//  END — Golden Antelope v1.0
+//+------------------------------------------------------------------+
