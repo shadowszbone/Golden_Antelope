@@ -31,8 +31,8 @@ input group "=== HYBRID MODE ==="
 input ENUM_HYBRID_MODE HybridMode = MODE_AUTO;   // AUTO = pick by ATR; or force one
 
 input group "=== RISK MANAGEMENT ==="
-input double   MaxDailyLossPct   = 5.0;
-input int      MaxOpenTrades     = 6;
+input double   MaxDailyLossPct   = 12.0;
+input int      MaxOpenTrades     = 5;
 input int      EntryCooldownSec  = 60;          // Overridden by hybrid mode if AUTO
 
 input group "=== 3-PHASE TRAILING (no fixed TP) ==="
