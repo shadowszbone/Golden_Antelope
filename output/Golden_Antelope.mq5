@@ -58,7 +58,7 @@ input int      MinConfluence     = 5;            // Out of 10 — overridden if 
 
 input group "=== SMART TRENDLINE (inlined) ==="
 input int      TL_SwingLength    = 5;
-input int      TL_Lookback       = 200;
+input int      TL_Lookback       = 400;
 input int      TL_MinRangePts    = 200;          // Min impulse range in points (pip=10pts)
 input int      TL_AnchorSearch   = 150;
 input int      TL_SetupTouchBars = 6;
@@ -69,14 +69,16 @@ input color    TL_ZoneBuyColor   = C'0,80,180';
 input color    TL_ZoneSellColor  = C'180,30,30';
 
 input group "=== SMART SMC (inlined) ==="
-input int      SMC_SwingLen      = 5;
-input int      SMC_StructLookback= 80;
-input int      SMC_OB_Pivot      = 4;
+input int      SMC_SwingLen      = 3;            // swing detection (smaller = more sensitive)
+input int      SMC_StructLookback= 250;          // bars to scan for structure (was 80)
+input int      SMC_OB_Pivot      = 3;            // OB swing pivot length (was 4)
 input int      SMC_OB_Confirm    = 5;
-input double   SMC_OB_DispATR    = 0.8;          // Displacement = ATR * this (looser default)
+input double   SMC_OB_DispATR    = 0.6;          // Displacement = ATR * this (loosened)
 input int      SMC_OB_BaseWindow = 3;
-input int      SMC_FVG_Lookback  = 60;
-input int      SMC_PD_Lookback   = 120;
+input int      SMC_OB_MaxBoxes   = 4;            // draw up to N OB per direction
+input int      SMC_FVG_Lookback  = 200;          // (was 60)
+input int      SMC_FVG_MaxBoxes  = 4;            // draw up to N FVG per direction
+input int      SMC_PD_Lookback   = 200;
 input color    SMC_BullOBColor   = C'40,150,90';
 input color    SMC_BearOBColor   = C'180,60,60';
 input color    SMC_BullFVGColor  = C'40,120,70';
@@ -96,7 +98,7 @@ input color    TL_FibMinorColor    = C'168,183,196';
 input color    TL_FibExtColor      = C'154,145,126';
 input int      TL_FibLabelSize     = 8;
 input int      TL_ZoneLabelSize    = 11;
-input int      TL_TrendWidth       = 2;
+input int      TL_TrendWidth       = 3;       // thicker for visibility
 input int      TL_TrendExtendBars  = 3;       // extension beyond newest pivot (keep short!)
 input int      TL_FibProjectBars   = 15;      // Fib levels extend forward by this many bars
 
@@ -604,95 +606,113 @@ void DetectSmartSMC(double atrVal)
       }
    }
 
-   //------ Order Blocks ------
+   //------ Order Blocks (multiple) ------
    double minMove = atrVal * SMC_OB_DispATR;
+   int bullCount = 0, bearCount = 0;
    for(int i = SMC_OB_Pivot; i < SMC_StructLookback - SMC_OB_Pivot; i++)
    {
       // bullish OB: swing low + bullish displacement after
-      bool swL=true;
-      for(int k=1;k<=SMC_OB_Pivot;k++) if(l[i]>=l[i-k]||l[i]>l[i+k]) { swL=false; break; }
-      if(swL)
+      if(bullCount < SMC_OB_MaxBoxes)
       {
-         int end = MathMax(0, i - SMC_OB_Confirm);
-         for(int j = i-1; j >= end; j--)
-            if(h[j] - l[i] >= minMove && c[j] > h[i])
-            {
-               // Find base candle = bearish candle with lowest low in window around i
-               int base = i;
-               double bestLow = l[i];
-               int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
-               for(int b = w1; b <= w2; b++)
-                  if(c[b] <= o[b] && l[b] < bestLow) { bestLow = l[b]; base = b; }
-               double obL = l[base], obH = MathMax(o[base], c[base]);
-               // Invalidation: any subsequent candle close below zone low?
-               bool inv = false;
-               for(int x = base-1; x >= 0; x--) if(c[x] < obL) { inv = true; break; }
-               if(!inv && smcLastBullOB_H == 0)
+         bool swL=true;
+         for(int k=1;k<=SMC_OB_Pivot;k++) if(l[i]>=l[i-k]||l[i]>l[i+k]) { swL=false; break; }
+         if(swL)
+         {
+            int end = MathMax(0, i - SMC_OB_Confirm);
+            for(int j = i-1; j >= end; j--)
+               if(h[j] - l[i] >= minMove && c[j] > h[i])
                {
-                  smcLastBullOB_H = obH; smcLastBullOB_L = obL; smcLastBullOB_T = t[base];
-                  if(ShowSMC_OB) DrawSMC_OB("BULL_OB", t[base], obH, obL, SMC_BullOBColor);
+                  int base = i;
+                  double bestLow = l[i];
+                  int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
+                  for(int b = w1; b <= w2; b++)
+                     if(c[b] <= o[b] && l[b] < bestLow) { bestLow = l[b]; base = b; }
+                  double obL = l[base], obH = MathMax(o[base], c[base]);
+                  bool inv = false;
+                  for(int x = base-1; x >= 0; x--) if(c[x] < obL) { inv = true; break; }
+                  if(!inv)
+                  {
+                     // Store first (most recent) as the "last" reference for entry logic
+                     if(smcLastBullOB_H == 0)
+                     { smcLastBullOB_H = obH; smcLastBullOB_L = obL; smcLastBullOB_T = t[base]; }
+                     if(ShowSMC_OB)
+                        DrawSMC_OB("BULL_OB_"+IntegerToString(bullCount), t[base], obH, obL, SMC_BullOBColor);
+                     bullCount++;
+                  }
+                  break;
                }
-               break;
-            }
+         }
       }
       // bearish OB
-      bool swH=true;
-      for(int k=1;k<=SMC_OB_Pivot;k++) if(h[i]<=h[i-k]||h[i]<h[i+k]) { swH=false; break; }
-      if(swH)
+      if(bearCount < SMC_OB_MaxBoxes)
       {
-         int end = MathMax(0, i - SMC_OB_Confirm);
-         for(int j = i-1; j >= end; j--)
-            if(h[i] - l[j] >= minMove && c[j] < l[i])
-            {
-               int base = i;
-               double bestHigh = h[i];
-               int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
-               for(int b = w1; b <= w2; b++)
-                  if(c[b] >= o[b] && h[b] > bestHigh) { bestHigh = h[b]; base = b; }
-               double obH = h[base], obL = MathMin(o[base], c[base]);
-               bool inv = false;
-               for(int x = base-1; x >= 0; x--) if(c[x] > obH) { inv = true; break; }
-               if(!inv && smcLastBearOB_H == 0)
+         bool swH=true;
+         for(int k=1;k<=SMC_OB_Pivot;k++) if(h[i]<=h[i-k]||h[i]<h[i+k]) { swH=false; break; }
+         if(swH)
+         {
+            int end = MathMax(0, i - SMC_OB_Confirm);
+            for(int j = i-1; j >= end; j--)
+               if(h[i] - l[j] >= minMove && c[j] < l[i])
                {
-                  smcLastBearOB_H = obH; smcLastBearOB_L = obL; smcLastBearOB_T = t[base];
-                  if(ShowSMC_OB) DrawSMC_OB("BEAR_OB", t[base], obH, obL, SMC_BearOBColor);
+                  int base = i;
+                  double bestHigh = h[i];
+                  int w1 = MathMax(0, i - SMC_OB_BaseWindow), w2 = MathMin(i + SMC_OB_BaseWindow, total-1);
+                  for(int b = w1; b <= w2; b++)
+                     if(c[b] >= o[b] && h[b] > bestHigh) { bestHigh = h[b]; base = b; }
+                  double obH = h[base], obL = MathMin(o[base], c[base]);
+                  bool inv = false;
+                  for(int x = base-1; x >= 0; x--) if(c[x] > obH) { inv = true; break; }
+                  if(!inv)
+                  {
+                     if(smcLastBearOB_H == 0)
+                     { smcLastBearOB_H = obH; smcLastBearOB_L = obL; smcLastBearOB_T = t[base]; }
+                     if(ShowSMC_OB)
+                        DrawSMC_OB("BEAR_OB_"+IntegerToString(bearCount), t[base], obH, obL, SMC_BearOBColor);
+                     bearCount++;
+                  }
+                  break;
                }
-               break;
-            }
+         }
       }
-      if(smcLastBullOB_H > 0 && smcLastBearOB_H > 0) break;
+      if(bullCount >= SMC_OB_MaxBoxes && bearCount >= SMC_OB_MaxBoxes) break;
    }
 
-   //------ FVG (3-candle pattern) ------
+   //------ FVG (3-candle pattern, multiple) ------
    int fvgLB = MathMin(SMC_FVG_Lookback, total - 3);
+   int fvgBullCount = 0, fvgBearCount = 0;
    for(int i = 1; i < fvgLB; i++)
    {
       // Bullish FVG: high[i+1] < low[i-1]
-      if(h[i+1] < l[i-1] && smcLastFVGBull_H == 0)
+      if(fvgBullCount < SMC_FVG_MaxBoxes && h[i+1] < l[i-1])
       {
          double gH = l[i-1], gL = h[i+1];
-         // Check not filled
          bool filled = false;
          for(int j = i-1; j >= 0; j--) if(l[j] <= gL) { filled = true; break; }
          if(!filled)
          {
-            smcLastFVGBull_H = gH; smcLastFVGBull_L = gL;
-            if(ShowSMC_FVG) DrawSMC_FVG("BULL_FVG", t[i+1], gH, gL, SMC_BullFVGColor);
+            if(smcLastFVGBull_H == 0)
+            { smcLastFVGBull_H = gH; smcLastFVGBull_L = gL; }
+            if(ShowSMC_FVG)
+               DrawSMC_FVG("BULL_FVG_"+IntegerToString(fvgBullCount), t[i+1], gH, gL, SMC_BullFVGColor);
+            fvgBullCount++;
          }
       }
       // Bearish FVG: low[i+1] > high[i-1]
-      if(l[i+1] > h[i-1] && smcLastFVGBear_H == 0)
+      if(fvgBearCount < SMC_FVG_MaxBoxes && l[i+1] > h[i-1])
       {
          double gH = l[i+1], gL = h[i-1];
          bool filled = false;
          for(int j = i-1; j >= 0; j--) if(h[j] >= gH) { filled = true; break; }
          if(!filled)
          {
-            smcLastFVGBear_H = gH; smcLastFVGBear_L = gL;
-            if(ShowSMC_FVG) DrawSMC_FVG("BEAR_FVG", t[i+1], gH, gL, SMC_BearFVGColor);
+            if(smcLastFVGBear_H == 0)
+            { smcLastFVGBear_H = gH; smcLastFVGBear_L = gL; }
+            if(ShowSMC_FVG)
+               DrawSMC_FVG("BEAR_FVG_"+IntegerToString(fvgBearCount), t[i+1], gH, gL, SMC_BearFVGColor);
+            fvgBearCount++;
          }
       }
-      if(smcLastFVGBull_H > 0 && smcLastFVGBear_H > 0) break;
+      if(fvgBullCount >= SMC_FVG_MaxBoxes && fvgBearCount >= SMC_FVG_MaxBoxes) break;
    }
 
    //------ PDH / PDL / Equilibrium ------
