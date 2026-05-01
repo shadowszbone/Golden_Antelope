@@ -58,7 +58,7 @@ input int      MinConfluence     = 5;            // Out of 10 — overridden if 
 
 input group "=== SMART TRENDLINE (inlined) ==="
 input int      TL_SwingLength    = 5;
-input int      TL_Lookback       = 300;
+input int      TL_Lookback       = 200;
 input int      TL_MinRangePts    = 200;          // Min impulse range in points (pip=10pts)
 input int      TL_AnchorSearch   = 150;
 input int      TL_SetupTouchBars = 6;
@@ -317,28 +317,23 @@ void DetectSmartTrendline()
    tlFib50 = 0; tlFib618 = 0; tlFib100 = 0;
    tlSetupActive = false; tlTouchBarsAgo = -1;
    tlBullPair = false; tlBearPair = false;
+   tlBullOldT=0; tlBullNewT=0; tlBullOldP=0; tlBullNewP=0;
+   tlBearOldT=0; tlBearNewT=0; tlBearOldP=0; tlBearNewP=0;
 
    int total = iBars(_Symbol, PERIOD_M5);
    int lookback = MathMin(TL_Lookback, total - TL_SwingLength - 1);
    if(lookback < 20) return;
 
-   double h[], l[], c[];
+   double h[], l[];
    datetime t[];
-   ArraySetAsSeries(h, true); ArraySetAsSeries(l, true);
-   ArraySetAsSeries(c, true); ArraySetAsSeries(t, true);
-   if(CopyHigh (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, h) < lookback) return;
-   if(CopyLow  (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, l) < lookback) return;
-   if(CopyClose(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, c) < lookback) return;
-   if(CopyTime (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, t) < lookback) return;
+   ArraySetAsSeries(h, true); ArraySetAsSeries(l, true); ArraySetAsSeries(t, true);
+   if(CopyHigh(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, h) < lookback) return;
+   if(CopyLow (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, l) < lookback) return;
+   if(CopyTime(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, t) < lookback) return;
 
-   // Collect swings (most recent first since arrays are series)
-   double shP[], slP[];
-   datetime shT[], slT[];
-   int shI[], slI[];
-   ArrayResize(shP, 0); ArrayResize(slP, 0);
-   ArrayResize(shT, 0); ArrayResize(slT, 0);
-   ArrayResize(shI, 0); ArrayResize(slI, 0);
-
+   // Find ABSOLUTE swing high and ABSOLUTE swing low within lookback (with swing confirmation)
+   int iH = -1, iL = -1;
+   double bestH = -1e18, bestL = 1e18;
    for(int i = TL_SwingLength; i < lookback - TL_SwingLength; i++)
    {
       bool isH = true, isL = true;
@@ -348,107 +343,62 @@ void DetectSmartTrendline()
          if(l[i] >= l[i-k] || l[i] >= l[i+k]) isL = false;
          if(!isH && !isL) break;
       }
-      if(isH) { int n=ArraySize(shP); ArrayResize(shP,n+1); ArrayResize(shT,n+1); ArrayResize(shI,n+1);
-                 shP[n]=h[i]; shT[n]=t[i]; shI[n]=i; }
-      if(isL) { int n=ArraySize(slP); ArrayResize(slP,n+1); ArrayResize(slT,n+1); ArrayResize(slI,n+1);
-                 slP[n]=l[i]; slT[n]=t[i]; slI[n]=i; }
+      if(isH && h[i] > bestH) { bestH = h[i]; iH = i; }
+      if(isL && l[i] < bestL) { bestL = l[i]; iL = i; }
+   }
+   if(iH < 0 || iL < 0) return;
+
+   // Range gate
+   double range = bestH - bestL;
+   if(range < TL_MinRangePts * _Point) return;
+
+   tlAnchorHi = bestH; tlAnchorHiT = t[iH];
+   tlAnchorLo = bestL; tlAnchorLoT = t[iL];
+
+   // Impulse direction (in series mode: smaller index = newer)
+   int impDir = (iH < iL) ? +1 : -1;   // +1 = up impulse (L old → H new); -1 = down impulse
+   tlDir = impDir;                      // entry zone follows impulse for continuation
+
+   // Setup diagonal trendline pivots
+   if(impDir == +1)
+   {
+      tlBullPair = true;
+      tlBullOldT = t[iL]; tlBullOldP = bestL;
+      tlBullNewT = t[iH]; tlBullNewP = bestH;
+   }
+   else
+   {
+      tlBearPair = true;
+      tlBearOldT = t[iH]; tlBearOldP = bestH;
+      tlBearNewT = t[iL]; tlBearNewP = bestL;
    }
 
-   //----- Detect bull trend pair (3 ascending lows; in series: slP[0]>slP[1]>slP[2]) -----
-   for(int i = 0; i+2 < ArraySize(slP); i++)
+   // Fib levels (orientation matches retracement direction)
+   if(impDir == +1)
    {
-      if(slP[i] > slP[i+1] && slP[i+1] > slP[i+2])
-      {
-         tlBullPair  = true;
-         tlBullOldT  = slT[i+2]; tlBullOldP = slP[i+2];
-         tlBullNewT  = slT[i];   tlBullNewP = slP[i];
-         break;
-      }
+      // UP impulse → expect retrace DOWN → BUY zone (50-61.8 below high)
+      tlFib100 = bestL;
+      tlFib50  = bestH - range * 0.500;
+      tlFib618 = bestH - range * 0.618;
    }
-   //----- Detect bear trend pair (3 descending highs) -----
-   for(int i = 0; i+2 < ArraySize(shP); i++)
+   else
    {
-      if(shP[i] < shP[i+1] && shP[i+1] < shP[i+2])
-      {
-         tlBearPair  = true;
-         tlBearOldT  = shT[i+2]; tlBearOldP = shP[i+2];
-         tlBearNewT  = shT[i];   tlBearNewP = shP[i];
-         break;
-      }
-   }
-   // pick most recent pivot to set tlDir
-   if(tlBullPair && tlBearPair)
-      tlDir = (TimeToInt(tlBullNewT) > TimeToInt(tlBearNewT)) ? +1 : -1;
-   else if(tlBullPair) tlDir = +1;
-   else if(tlBearPair) tlDir = -1;
-
-   //----- Find impulse for Fib zone -----
-   double minR = TL_MinRangePts * _Point;
-
-   if(tlDir == +1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
-   {
-      // BUY: low (older = larger index) -> high (newer = smaller index) impulse up
-      double bestH = 0, bestL = 0;
-      datetime bestHT = 0, bestLT = 0;
-      for(int hi = 0; hi < ArraySize(shP); hi++)
-         for(int li = 0; li < ArraySize(slP); li++)
-         {
-            // low must be OLDER than high (slI > shI in series mode)
-            if(slI[li] > shI[hi] && (slI[li] - shI[hi]) <= TL_AnchorSearch)
-            {
-               if(shP[hi] - slP[li] >= minR && shP[hi] > bestH)
-               { bestH = shP[hi]; bestL = slP[li]; bestHT = shT[hi]; bestLT = slT[li]; }
-            }
-         }
-      if(bestH > 0)
-      {
-         tlAnchorHi = bestH; tlAnchorLo = bestL;
-         tlAnchorHiT = bestHT; tlAnchorLoT = bestLT;
-         double range = bestH - bestL;
-         tlFib50  = bestH - range * 0.500;
-         tlFib618 = bestH - range * 0.618;
-         tlFib100 = bestL;
-      }
-   }
-   else if(tlDir == -1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
-   {
-      // SELL: high (older) -> low (newer) impulse down
-      double bestH = 0, bestL = 1e18;
-      datetime bestHT = 0, bestLT = 0;
-      for(int li = 0; li < ArraySize(slP); li++)
-         for(int hi = 0; hi < ArraySize(shP); hi++)
-         {
-            if(shI[hi] > slI[li] && (shI[hi] - slI[li]) <= TL_AnchorSearch)
-            {
-               if(shP[hi] - slP[li] >= minR && slP[li] < bestL)
-               { bestH = shP[hi]; bestL = slP[li]; bestHT = shT[hi]; bestLT = slT[li]; }
-            }
-         }
-      if(bestL < 1e18)
-      {
-         tlAnchorHi = bestH; tlAnchorLo = bestL;
-         tlAnchorHiT = bestHT; tlAnchorLoT = bestLT;
-         double range = bestH - bestL;
-         // For sell, Fib 0.0 = LOW (start of retrace), Fib 100 = HIGH (full retrace)
-         tlFib50  = bestL + range * 0.500;
-         tlFib618 = bestL + range * 0.618;
-         tlFib100 = bestH;
-      }
+      // DOWN impulse → expect retrace UP → SELL zone (50-61.8 above low)
+      tlFib100 = bestH;
+      tlFib50  = bestL + range * 0.500;
+      tlFib618 = bestL + range * 0.618;
    }
 
-   // Setup active = price touched the Fib zone in last N bars
+   // Setup active = price has touched zone in last N bars
    double tol = TL_TolerancePts * _Point;
-   if(tlFib50 > 0 && tlFib618 > 0)
+   double zTop = MathMax(tlFib50, tlFib618);
+   double zBot = MathMin(tlFib50, tlFib618);
+   for(int i = 0; i <= TL_SetupTouchBars && i < lookback; i++)
    {
-      double zTop = MathMax(tlFib50, tlFib618);
-      double zBot = MathMin(tlFib50, tlFib618);
-      for(int i = 0; i <= TL_SetupTouchBars && i < lookback; i++)
-      {
-         if(h[i] >= zBot - tol && l[i] <= zTop + tol)
-         { tlSetupActive = true; tlTouchBarsAgo = i; break; }
-      }
-      tlSetupLong = (tlDir == +1);
+      if(h[i] >= zBot - tol && l[i] <= zTop + tol)
+      { tlSetupActive = true; tlTouchBarsAgo = i; break; }
    }
+   tlSetupLong = (impDir == +1);
 
    if(ShowSmartTL) DrawSmartTL();
 }
