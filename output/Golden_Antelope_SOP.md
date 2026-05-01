@@ -45,15 +45,25 @@ EA cari **Elliott Wave count yang sah** dahulu (3 mandatory rules):
 
 ABC corrective: A break W5, B retrace, C extend beyond A.
 
-**Fib anchored to LAST COMPLETED IMPULSE LEG (Wave 5):**
-- Setiap kali Wave 5 selesai, Fib anchored pada **W4→W5 swing** (= leg paling terkini)
-- Bila harga retrace dari Wave 5 (form Wave A→B→C correction), zone 50-61.8 dari W4-W5 swing = potential B retrace target = entry zone
-- Kalau pattern tak detected → fallback absolute swing H/L 400 bar
+### 🔄 Fib DINAMIK — Auto-update setiap candle baru
+Fib **TIDAK fix** pada satu tempat. Setiap candle baru tutup, EA re-detect Wave count dan re-anchor Fib:
 
-**2 Cycles displayed (NEW v1.4):**
-- **Cycle terkini** (warna terang: kuning/aqua untuk 1-5, orange/lime untuk A-C)
-- **Cycle sebelum** (warna dim: amber gelap, font lagi kecil) — untuk konteks struktur
-- Kalau cycle terkini hanya complete impulse (1-5) tanpa ABC, hanya 5 wave dilukis. ABC ditambah bila correction selesai.
+- **Wave 5 baru terbentuk** → Fib auto-move ke W4→W5 swing baru
+- **Wave 3 belum complete** → Fib anchor pada W5 cycle sebelum (atau fallback absolute H/L)
+- **Cycle baru bermula (Wave 1 keluar)** → Fib auto-shift ke W4→W5 dari cycle yang baru selesai
+- **Pattern terganggu / invalidate** → Fallback ke absolute swing H/L 400 bar
+
+Trigger update: setiap `OnTick` selepas candle M5 baru tutup. Jadi Fib sentiasa **hidup** dan ikut struktur terkini.
+
+### Anchor selection
+- **Priority 1:** W4→W5 leg dari most recent valid Elliott cycle (= leg impulse paling terkini)
+- **Priority 2:** Fallback ke absolute H/L 400 bar kalau Elliott pattern tak detected
+
+### Visual output
+- **Trendline diagonal** = OLDER anchor → NEWER anchor (Bull=🔵 BIRU, Bear=🔴 MERAH)
+- **7 Fibo levels** auto-draw: 0.0, 23.6, 38.2, 50.0, 61.8, 100.0, 161.8 + label harga
+- **Entry Zone** rectangle 50-61.8
+- **Setup invalid** kalau harga break Fib 100.0 → cycle anchor akan invalidate
 
 **Trendline diagonal** = OLDER anchor → NEWER anchor (Wave 3 start → Wave 3 end):
 - Bull = 🔵 BIRU

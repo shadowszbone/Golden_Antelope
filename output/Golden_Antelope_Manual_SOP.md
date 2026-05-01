@@ -36,11 +36,19 @@
 - BOS turun / CHoCH bearish baru → bias bear
 - Tunggu retrace ke OB / FVG yang relevan
 
-### Step 4 — Wave Count (Bonus)
-EA auto-tunjuk 8 wave labels (1,2,3,4,5,A,B,C). Gunakan ini untuk:
-- Wave 2 retraces Wave 1 → cari entry continuation
-- Wave 4 retraces Wave 3 → cari entry continuation
-- Wave B retraces Wave A → cari entry C
+### Step 4 — Wave Count (Elliott)
+EA auto-tunjuk 2 cycles wave (8 labels setiap cycle: 1,2,3,4,5,A,B,C) dengan validation rules:
+- Wave 2 < 100% retrace W1
+- Wave 3 NOT shortest
+- Wave 4 NOT overlap W1
+
+**Cycle terkini** (warna terang) + **Cycle sebelum** (amber dim, font kecil) untuk konteks.
+
+Gunakan ini untuk:
+- Wave 2 retraces W1 → entry continuation arah W1
+- Wave 4 retraces W3 → entry continuation arah W3
+- Wave B retraces A → entry C arah counter-correction
+- **Fib auto-anchor pada W4→W5 swing** = leg terkini, **bergerak dinamik** ikut wave baru terbentuk
 
 ### Step 5 — Confluence Check (5+ dari 10)
 - [ ] Smart TL arah selari (BIRU/MERAH)
