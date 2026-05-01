@@ -104,6 +104,12 @@ input group "=== SOP ENTRY GATE (strict SOP triggers) ==="
 input bool     UseStrictSopEntry   = true;    // require SOP-style trigger (zone + PA + close)
 input int      SOP_RejectLookback  = 3;       // bars to check for rejection candle
 
+input group "=== LIQUIDITY SWEEP + REVERSAL ==="
+input bool     UseSweepReversal    = true;    // enable PDH/PDL sweep + retest entry
+input int      Sweep_Lookback      = 30;      // bars to scan for sweep wick
+input int      Sweep_RetestPips    = 10;      // retest tolerance (price near broken level)
+input int      Sweep_ValidBars     = 50;      // sweep stays armed for this many bars
+
 input group "=== CORE INDICATORS ==="
 input int      EMA_Fast          = 8;
 input int      EMA_Medium        = 21;
@@ -187,6 +193,14 @@ bool     smcLastBreakIsCHoCH = false;
 double   smcLastFVGBull_H = 0, smcLastFVGBull_L = 0;
 double   smcLastFVGBear_H = 0, smcLastFVGBear_L = 0;
 double   smcPDH = 0, smcPDL = 0, smcEquilibrium = 0;
+
+// Liquidity Sweep + Reversal state
+bool     sweepPdhActive = false;   // PDH swept + bear CHoCH = SELL setup armed
+bool     sweepPdlActive = false;   // PDL swept + bull CHoCH = BUY setup armed
+datetime sweepPdhT      = 0;       // time of sweep candle
+datetime sweepPdlT      = 0;
+double   sweepPdhLevel  = 0;       // broken PDH level for retest
+double   sweepPdlLevel  = 0;
 
 // Dashboard state
 int      lastConfShown = 0;
@@ -691,6 +705,68 @@ void DetectSmartSMC(double atrVal)
       smcEquilibrium = smcPDL + (smcPDH - smcPDL) * 0.5;
       if(ShowSMC_PD) DrawSMC_PD();
    }
+
+   //------ LIQUIDITY SWEEP + RETEST ARMING ------
+   sweepPdhActive = false; sweepPdlActive = false;
+   if(UseSweepReversal && smcPDH > 0 && smcPDL > 0)
+   {
+      int sweepLB = MathMin(Sweep_Lookback, total - 2);
+      // PDH sweep: wick break above PDH but candle close BELOW PDH (failed breakout)
+      for(int i = 1; i <= sweepLB; i++)
+      {
+         if(h[i] > smcPDH && c[i] < smcPDH)
+         {
+            // Confirm bearish CHoCH/BOS happened AFTER sweep (smaller index = newer = after this bar)
+            // smcLastBreak == -1 means most recent break is bearish
+            if(smcLastBreak == -1 && i <= Sweep_ValidBars)
+            {
+               sweepPdhActive = true;
+               sweepPdhT      = t[i];
+               sweepPdhLevel  = smcPDH;
+               // Draw sweep marker
+               GA_Text(PRE+"SMC_SWEEP_PDH", t[i], h[i] + PipsToPrice(3),
+                       "SWEEP", clrYellow, 9, ANCHOR_LOWER, "Arial Bold");
+               // Draw retest zone box around PDH
+               datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
+               datetime tEnd = (datetime)((long)tNow + PeriodSeconds(PERIOD_M5) * 20);
+               double pad = PipsToPrice(Sweep_RetestPips);
+               GA_Box(PRE+"SMC_RETEST_PDH", t[i], smcPDH + pad, tEnd, smcPDH - pad,
+                      C'180,30,30', true, true, 1, STYLE_DOT);
+               GA_Text(PRE+"SMC_RETEST_PDH_T", (datetime)(((long)t[i] + (long)tEnd)/2), smcPDH,
+                       "Retest SELL Zone", clrWhite, 9, ANCHOR_CENTER, "Arial Bold");
+            }
+            break;
+         }
+      }
+      // PDL sweep: wick break below PDL but candle close ABOVE PDL (failed breakdown)
+      for(int i = 1; i <= sweepLB; i++)
+      {
+         if(l[i] < smcPDL && c[i] > smcPDL)
+         {
+            if(smcLastBreak == +1 && i <= Sweep_ValidBars)
+            {
+               sweepPdlActive = true;
+               sweepPdlT      = t[i];
+               sweepPdlLevel  = smcPDL;
+               GA_Text(PRE+"SMC_SWEEP_PDL", t[i], l[i] - PipsToPrice(3),
+                       "SWEEP", clrYellow, 9, ANCHOR_UPPER, "Arial Bold");
+               datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
+               datetime tEnd = (datetime)((long)tNow + PeriodSeconds(PERIOD_M5) * 20);
+               double pad = PipsToPrice(Sweep_RetestPips);
+               GA_Box(PRE+"SMC_RETEST_PDL", t[i], smcPDL + pad, tEnd, smcPDL - pad,
+                      C'40,150,90', true, true, 1, STYLE_DOT);
+               GA_Text(PRE+"SMC_RETEST_PDL_T", (datetime)(((long)t[i] + (long)tEnd)/2), smcPDL,
+                       "Retest BUY Zone", clrWhite, 9, ANCHOR_CENTER, "Arial Bold");
+            }
+            break;
+         }
+      }
+   }
+   // Cleanup retest visuals when not armed
+   if(!sweepPdhActive)
+   { GA_DeletePrefix(PRE+"SMC_SWEEP_PDH"); GA_DeletePrefix(PRE+"SMC_RETEST_PDH"); }
+   if(!sweepPdlActive)
+   { GA_DeletePrefix(PRE+"SMC_SWEEP_PDL"); GA_DeletePrefix(PRE+"SMC_RETEST_PDL"); }
 }
 
 void DrawSMC_OB(string tag, datetime tStart, double zH, double zL, color c)
@@ -1027,7 +1103,15 @@ bool SopBuyTrigger()
       bool inZone = (l1 <= smcLastBullOB_H + obBuf && l1 >= smcLastBullOB_L - obBuf);
       if(inZone && paBull) smcTrigger = true;
    }
-   return (tlTrigger || smcTrigger);
+   // Trigger C: PDL Sweep + Reversal — price retraced back DOWN to broken PDL after sweep + bull CHoCH
+   bool sweepTrigger = false;
+   if(UseSweepReversal && sweepPdlActive && sweepPdlLevel > 0)
+   {
+      double pad = PipsToPrice(Sweep_RetestPips);
+      bool nearLevel = (l1 <= sweepPdlLevel + pad && l1 >= sweepPdlLevel - pad);
+      if(nearLevel && paBull) sweepTrigger = true;
+   }
+   return (tlTrigger || smcTrigger || sweepTrigger);
 }
 
 bool SopSellTrigger()
@@ -1056,7 +1140,15 @@ bool SopSellTrigger()
       bool inZone = (h1 >= smcLastBearOB_L - obBuf && h1 <= smcLastBearOB_H + obBuf);
       if(inZone && paBear) smcTrigger = true;
    }
-   return (tlTrigger || smcTrigger);
+   // Trigger C: PDH Sweep + Reversal — price retraced back UP to broken PDH after sweep + bear CHoCH
+   bool sweepTrigger = false;
+   if(UseSweepReversal && sweepPdhActive && sweepPdhLevel > 0)
+   {
+      double pad = PipsToPrice(Sweep_RetestPips);
+      bool nearLevel = (h1 >= sweepPdhLevel - pad && h1 <= sweepPdhLevel + pad);
+      if(nearLevel && paBear) sweepTrigger = true;
+   }
+   return (tlTrigger || smcTrigger || sweepTrigger);
 }
 
 //============================================================
@@ -1232,6 +1324,13 @@ void DrawDashboard()
    color brkC = (smcLastBreak>=0)?clrLimeGreen:clrTomato;
    if(smcLastBreak==0) brkC=clrGray;
    Lbl(PRE+"SMB",StringFormat("Last Break  %s", brkT), x, y, brkC); y+=step;
+
+   // Sweep status
+   string sweepTxt = "---";
+   color sweepC = clrGray;
+   if(sweepPdhActive)      { sweepTxt = "PDH SWEPT >> SELL retest ARMED"; sweepC = clrTomato; }
+   else if(sweepPdlActive) { sweepTxt = "PDL SWEPT >> BUY retest ARMED";  sweepC = clrLimeGreen; }
+   Lbl(PRE+"SWP", StringFormat("Sweep       %s", sweepTxt), x, y, sweepC);
 }
 
 //============================================================
@@ -1383,9 +1482,9 @@ void TryEntries(double ef, double em, double es, double rsi,
                 double sK, double sD, double mM, double mS,
                 double atrVal, double ask, double bid)
 {
-   // Direction picked from confluence vote between TL + SMC
-   bool tryLong  = (tlDir == +1 || smcStructDir == +1);
-   bool tryShort = (tlDir == -1 || smcStructDir == -1);
+   // Direction picked from confluence vote between TL + SMC + Sweep
+   bool tryLong  = (tlDir == +1 || smcStructDir == +1 || sweepPdlActive);
+   bool tryShort = (tlDir == -1 || smcStructDir == -1 || sweepPdhActive);
 
    if(tryLong && !HasTrade(ORDER_TYPE_BUY) && CountOpen() < MaxOpenTrades)
    {
