@@ -198,10 +198,46 @@ Min score: 4 (Scalp), 5 (Intraday), 6 (Swing).
 | TL_Lookback | 400 | Window cari major H/L |
 | ShowWaveLabels | true | Tunjuk 1,2,3,4,5,A,B,C |
 | LotMax | 0.15 | Cap lot |
+| **UseTradeJournal** | **true** | **Auto rekod CSV setiap trade** |
+| **JournalFileName** | **Golden_Antelope_Journal.csv** | **Stored di MQL5/Files/Common** |
 
 ---
 
-## 12. Disclaimer
+## 12. Auto Trade Journal (CSV)
+
+EA auto-rekod setiap trade lengkap ke CSV file. Lokasi:
+- Windows: `C:\Users\[user]\AppData\Roaming\MetaQuotes\Terminal\Common\Files\Golden_Antelope_Journal.csv`
+- MetaEditor: File → Open Data Folder → MQL5 → Files (atau Common Files folder)
+
+### Kolum CSV:
+| Field | Description |
+|-------|-------------|
+| EntryTime | Tarikh/Masa entry |
+| ExitTime | Tarikh/Masa exit |
+| Symbol | XAUUSD |
+| Direction | BUY / SELL |
+| Mode | SCALPING / INTRADAY / SWING |
+| **Trigger** | **TL_FIBO / SMC_OB / SWEEP_PDH / SWEEP_PDL** |
+| Confluence | 4-10 score |
+| Lot | Saiz position |
+| EntryPrice | Harga buka |
+| SL | Stop Loss |
+| ExitPrice | Harga tutup |
+| Pips | P/L dalam pip |
+| ProfitUSD | P/L USD |
+| DurationMin | Lama trade (minit) |
+| Comment | SL_HIT / TP_HIT / EA_CLOSE / MANUAL |
+
+### Cara guna untuk analysis:
+- Buka di Excel / Google Sheets → pivot table
+- Filter by `Trigger` → tengok mana yang highest win rate
+- Filter by `Mode` → tengok performance Scalp vs Intraday vs Swing
+- Filter by `Comment` → berapa banyak SL hit vs trailing close
+- Plot `Pips` distribution untuk identify expectancy
+
+---
+
+## 13. Disclaimer
 
 EA ini tool bantuan analisis. Trading XAUUSD berisiko tinggi. Demo minimum 2 minggu sebelum live. **JANGAN ubah Phase 2/3 trailing rule** — itu core SOP yang membezakan profit konsisten.
 

@@ -115,6 +115,10 @@ input int      Sweep_Lookback      = 30;      // bars to scan for sweep wick
 input int      Sweep_RetestPips    = 10;      // retest tolerance (price near broken level)
 input int      Sweep_ValidBars     = 50;      // sweep stays armed for this many bars
 
+input group "=== AUTO TRADE JOURNAL (CSV) ==="
+input bool     UseTradeJournal     = true;
+input string   JournalFileName     = "Golden_Antelope_Journal.csv";
+
 input group "=== CORE INDICATORS ==="
 input int      EMA_Fast          = 8;
 input int      EMA_Medium        = 21;
@@ -213,6 +217,18 @@ bool     lastConfIsLong = true;
 string   lastSetupType = "---";
 double   lastATR = 0;
 double   lastSpreadPips = 0;
+string   lastTriggerFired = "---";   // TL_FIBO / SMC_OB / SWEEP
+
+// Trade Journal state
+ulong    jTicket[];
+datetime jEntryTime[];
+double   jEntryPrice[];
+double   jEntrySL[];
+double   jLot[];
+bool     jIsBuy[];
+string   jMode[];
+string   jTrigger[];
+int      jConfluence[];
 
 //============================================================
 //  PIP HELPERS (1 pip = 0.1 for XAUUSD 2-digit)
@@ -1202,6 +1218,10 @@ bool SopBuyTrigger()
       bool nearLevel = (l1 <= sweepPdlLevel + pad && l1 >= sweepPdlLevel - pad);
       if(nearLevel && paBull) sweepTrigger = true;
    }
+   // Tag which trigger will fire (priority: Sweep > SMC > TL)
+   if(sweepTrigger) lastTriggerFired = "SWEEP_PDL";
+   else if(smcTrigger) lastTriggerFired = "SMC_OB";
+   else if(tlTrigger) lastTriggerFired = "TL_FIBO";
    return (tlTrigger || smcTrigger || sweepTrigger);
 }
 
@@ -1239,6 +1259,9 @@ bool SopSellTrigger()
       bool nearLevel = (h1 >= sweepPdhLevel - pad && h1 <= sweepPdhLevel + pad);
       if(nearLevel && paBear) sweepTrigger = true;
    }
+   if(sweepTrigger) lastTriggerFired = "SWEEP_PDH";
+   else if(smcTrigger) lastTriggerFired = "SMC_OB";
+   else if(tlTrigger) lastTriggerFired = "TL_FIBO";
    return (tlTrigger || smcTrigger || sweepTrigger);
 }
 
@@ -1539,6 +1562,89 @@ void FireAlert(string msg)
 }
 
 //============================================================
+//  AUTO TRADE JOURNAL  (CSV)
+//============================================================
+void JournalEnsureHeader()
+{
+   if(!UseTradeJournal) return;
+   if(FileIsExist(JournalFileName, FILE_COMMON)) return;
+   int h = FileOpen(JournalFileName, FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON, ',');
+   if(h == INVALID_HANDLE) { Print("Journal: cannot create file: ", GetLastError()); return; }
+   FileWrite(h, "EntryTime","ExitTime","Symbol","Direction","Mode","Trigger",
+             "Confluence","Lot","EntryPrice","SL","ExitPrice","Pips","ProfitUSD",
+             "DurationMin","Comment");
+   FileClose(h);
+}
+
+void JournalAddEntry(ulong ticket, datetime tEntry, double price, double sl, double lot,
+                     bool isBuy, string mode, string trigger, int confluence)
+{
+   if(!UseTradeJournal) return;
+   int n = ArraySize(jTicket);
+   ArrayResize(jTicket, n+1);    ArrayResize(jEntryTime, n+1);
+   ArrayResize(jEntryPrice, n+1);ArrayResize(jEntrySL, n+1);
+   ArrayResize(jLot, n+1);       ArrayResize(jIsBuy, n+1);
+   ArrayResize(jMode, n+1);      ArrayResize(jTrigger, n+1);
+   ArrayResize(jConfluence, n+1);
+   jTicket[n]=ticket;     jEntryTime[n]=tEntry;
+   jEntryPrice[n]=price;  jEntrySL[n]=sl;
+   jLot[n]=lot;           jIsBuy[n]=isBuy;
+   jMode[n]=mode;         jTrigger[n]=trigger;
+   jConfluence[n]=confluence;
+}
+
+void JournalWriteExit(ulong ticket, datetime tExit, double exitPrice, double profitUSD, string comment)
+{
+   if(!UseTradeJournal) return;
+   int idx = -1;
+   for(int i=0; i<ArraySize(jTicket); i++) if(jTicket[i]==ticket) { idx=i; break; }
+   if(idx < 0) return;
+
+   double pips = (jIsBuy[idx]) ? (exitPrice - jEntryPrice[idx])/PipSize()
+                               : (jEntryPrice[idx] - exitPrice)/PipSize();
+   int durationMin = (int)((long)tExit - (long)jEntryTime[idx]) / 60;
+
+   JournalEnsureHeader();
+   int h = FileOpen(JournalFileName, FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON, ',');
+   if(h == INVALID_HANDLE) { Print("Journal: cannot open: ", GetLastError()); return; }
+   FileSeek(h, 0, SEEK_END);
+   FileWrite(h,
+             TimeToString(jEntryTime[idx], TIME_DATE|TIME_MINUTES),
+             TimeToString(tExit, TIME_DATE|TIME_MINUTES),
+             _Symbol,
+             jIsBuy[idx] ? "BUY" : "SELL",
+             jMode[idx],
+             jTrigger[idx],
+             IntegerToString(jConfluence[idx]),
+             DoubleToString(jLot[idx], 2),
+             DoubleToString(jEntryPrice[idx], _Digits),
+             DoubleToString(jEntrySL[idx], _Digits),
+             DoubleToString(exitPrice, _Digits),
+             DoubleToString(pips, 1),
+             DoubleToString(profitUSD, 2),
+             IntegerToString(durationMin),
+             comment);
+   FileClose(h);
+
+   // Remove from active arrays
+   int last = ArraySize(jTicket) - 1;
+   if(idx != last)
+   {
+      jTicket[idx]=jTicket[last]; jEntryTime[idx]=jEntryTime[last];
+      jEntryPrice[idx]=jEntryPrice[last]; jEntrySL[idx]=jEntrySL[last];
+      jLot[idx]=jLot[last]; jIsBuy[idx]=jIsBuy[last];
+      jMode[idx]=jMode[last]; jTrigger[idx]=jTrigger[last];
+      jConfluence[idx]=jConfluence[last];
+   }
+   ArrayResize(jTicket, last); ArrayResize(jEntryTime, last);
+   ArrayResize(jEntryPrice, last); ArrayResize(jEntrySL, last);
+   ArrayResize(jLot, last); ArrayResize(jIsBuy, last);
+   ArrayResize(jMode, last); ArrayResize(jTrigger, last);
+   ArrayResize(jConfluence, last);
+   Print("Journal: written exit row for #", ticket, " | ", DoubleToString(pips,1), " pip | $", DoubleToString(profitUSD,2));
+}
+
+//============================================================
 //  HELPERS
 //============================================================
 bool HasTrade(ENUM_ORDER_TYPE dir)
@@ -1592,9 +1698,17 @@ void TryEntries(double ef, double em, double es, double rsi,
             {
                TrackLots(lot); lastEntryTime = TimeCurrent();
                lastSetupType = actModeName;
-               DrawArrow(true, ask, trade.ResultDeal(), sc);
-               FireAlert(StringFormat("BUY @%.2f | %s | %d/10 | SL %.1fpip",
-                                      ask, actModeName, sc, slPips));
+               ulong posTkt = trade.ResultDeal();
+               // Find actual position ticket from result (deal -> position)
+               ulong actualPos = 0;
+               if(HistoryDealSelect(posTkt))
+                  actualPos = (ulong)HistoryDealGetInteger(posTkt, DEAL_POSITION_ID);
+               if(actualPos == 0) actualPos = posTkt;
+               JournalAddEntry(actualPos, TimeCurrent(), ask, sl, lot, true,
+                               actModeName, lastTriggerFired, sc);
+               DrawArrow(true, ask, posTkt, sc);
+               FireAlert(StringFormat("BUY @%.2f | %s | %s | %d/10 | SL %.1fpip",
+                                      ask, actModeName, lastTriggerFired, sc, slPips));
             }
          }
       }
@@ -1614,9 +1728,16 @@ void TryEntries(double ef, double em, double es, double rsi,
             {
                TrackLots(lot); lastEntryTime = TimeCurrent();
                lastSetupType = actModeName;
-               DrawArrow(false, bid, trade.ResultDeal(), sc);
-               FireAlert(StringFormat("SELL @%.2f | %s | %d/10 | SL %.1fpip",
-                                      bid, actModeName, sc, slPips));
+               ulong posTkt = trade.ResultDeal();
+               ulong actualPos = 0;
+               if(HistoryDealSelect(posTkt))
+                  actualPos = (ulong)HistoryDealGetInteger(posTkt, DEAL_POSITION_ID);
+               if(actualPos == 0) actualPos = posTkt;
+               JournalAddEntry(actualPos, TimeCurrent(), bid, sl, lot, false,
+                               actModeName, lastTriggerFired, sc);
+               DrawArrow(false, bid, posTkt, sc);
+               FireAlert(StringFormat("SELL @%.2f | %s | %s | %d/10 | SL %.1fpip",
+                                      bid, actModeName, lastTriggerFired, sc, slPips));
             }
          }
       }
@@ -1653,8 +1774,12 @@ int OnInit()
    actCooldown = EntryCooldownSec;
    actModeName = "INIT";
 
-   Print("Golden Antelope v1.0 | Equity: ", AccountInfoDouble(ACCOUNT_EQUITY),
-         " | Pip=", PipSize(), " | Mode=", EnumToString(HybridMode));
+   // Initialize trade journal CSV
+   JournalEnsureHeader();
+
+   Print("Golden Antelope v1.1 | Equity: ", AccountInfoDouble(ACCOUNT_EQUITY),
+         " | Pip=", PipSize(), " | Mode=", EnumToString(HybridMode),
+         " | Journal=", UseTradeJournal ? JournalFileName : "OFF");
    return INIT_SUCCEEDED;
 }
 
@@ -1667,6 +1792,42 @@ void OnDeinit(const int reason)
    IndicatorRelease(hRSI);  IndicatorRelease(hStoch);IndicatorRelease(hMACD);
    IndicatorRelease(hATR);
    ChartRedraw();
+}
+
+//============================================================
+//  TRADE TRANSACTION HANDLER  (catch position close → journal exit)
+//============================================================
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                        const MqlTradeRequest    &request,
+                        const MqlTradeResult     &result)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD) return;
+   ulong dealTicket = trans.deal;
+   if(dealTicket == 0) return;
+   if(!HistoryDealSelect(dealTicket)) return;
+   long magic = HistoryDealGetInteger(dealTicket, DEAL_MAGIC);
+   if(magic != MagicNumber) return;
+   string sym = HistoryDealGetString(dealTicket, DEAL_SYMBOL);
+   if(sym != _Symbol) return;
+
+   long entry = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
+   if(entry != DEAL_ENTRY_OUT) return;   // only log on close
+
+   ulong posId    = (ulong)HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+   double price   = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+   double profit  = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
+                  + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
+                  + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
+   datetime tExit = (datetime)HistoryDealGetInteger(dealTicket, DEAL_TIME);
+   long reason    = HistoryDealGetInteger(dealTicket, DEAL_REASON);
+
+   string reasonTxt = "MANUAL";
+   if(reason == DEAL_REASON_SL)      reasonTxt = "SL_HIT";
+   else if(reason == DEAL_REASON_TP) reasonTxt = "TP_HIT";
+   else if(reason == DEAL_REASON_SO) reasonTxt = "STOP_OUT";
+   else if(reason == DEAL_REASON_EXPERT) reasonTxt = "EA_CLOSE";
+
+   JournalWriteExit(posId, tExit, price, profit, reasonTxt);
 }
 
 void OnTick()

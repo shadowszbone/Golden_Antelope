@@ -12,43 +12,42 @@ Build standalone MT5 EA `Golden_Antelope.mq5` (XAUUSD M5) yang INLINE Smart Tren
 
 ---
 
-## Implemented (1 May 2026 — v1.1)
+## Implemented (1 May 2026 — v1.2)
 
-### EA — Golden_Antelope.mq5
+### EA — Golden_Antelope.mq5 (1892 lines, 82KB)
 **Visuals:**
-- ✅ Diagonal trendline (BIRU/MERAH) anchor ke major H/L 400 bar (= "previous structure")
-- ✅ 7 Fib levels (0.0/23.6/38.2/50.0/61.8/100.0/161.8) berlabel
-- ✅ Entry Zone Buy/Sell box 50-61.8
-- ✅ **Multiple Bullish/Bearish OB** (sehingga 4 setiap satu) berlabel
-- ✅ **Multiple Bullish/Bearish FVG** (sehingga 4 setiap satu)
-- ✅ BOS / CHoCH lines + labels
-- ✅ PDH / PDL / Equilibrium dengan label
-- ✅ **Wave labels Elliott 1,2,3,4,5,A,B,C** (auto chronological alternating)
-- ✅ **SWEEP** label kuning + Retest Zone box (PDH/PDL liquidity grab)
-- ✅ Top-left 9pt dashboard (Account/Lot/Signal/TL/SMC/Sweep status)
-- ✅ Bottom-left info panel (Server Time/Candle countdown/Spread/ATR/Session)
-- ✅ Entry/SL lines tebal + live P/L label di kanan
-- ✅ Custom candle colors (BULL=DodgerBlue, BEAR=Red), grid hidden
+- Diagonal trendline + 7 Fib levels + Entry Zone Buy/Sell
+- 4 Bullish + 4 Bearish OB (multiple)
+- 4 Bullish + 4 Bearish FVG (multiple)
+- BOS / CHoCH lines + labels
+- PDH / PDL / Equilibrium
+- Wave labels Elliott 1,2,3,4,5,A,B,C
+- SWEEP label + Retest Zone box
+- Top dashboard 9pt + Bottom info panel (countdown/spread/ATR/session)
+- Entry/SL lines + live P/L
 
 **Logic:**
-- ✅ Hybrid AUTO/SCALPING/INTRADAY/SWING via ATR
-- ✅ 3-Phase Trailing (NO fixed TP): 70pip→BE+20, 100pip→trail 40
-- ✅ 10-logic Confluence scoring
-- ✅ **3 Entry Triggers (OR logic):**
-  - **Trigger A:** Smart TL Fibo zone bounce + PA + close keluar zone
-  - **Trigger B:** SMC OB hit + struct selari + PA
-  - **Trigger C:** PDH/PDL Liquidity Sweep + CHoCH + retest + PA ⭐
-- ✅ Equity-based lot, daily loss 5%, max 6 trades, hard SL cap 100 pip
+- Hybrid AUTO/SCALPING/INTRADAY/SWING
+- 3-Phase Trailing (NO TP)
+- 10-logic Confluence
+- 3 Entry Triggers: TL Fibo / SMC OB / Sweep+Retest
+- Equity lot, 5% daily loss, 6 max trades
+
+**Auto Trade Journal (NEW v1.2):**
+- CSV auto-write on entry & exit via OnTradeTransaction
+- Stored: MQL5/Files/Common/Golden_Antelope_Journal.csv
+- 15 columns: EntryTime/ExitTime/Symbol/Direction/Mode/Trigger/Confluence/Lot/EntryPrice/SL/ExitPrice/Pips/ProfitUSD/DurationMin/Comment
+- Trigger types tracked: TL_FIBO / SMC_OB / SWEEP_PDH / SWEEP_PDL
+- Exit reason auto: SL_HIT / TP_HIT / EA_CLOSE / MANUAL
 
 ### SOPs
-- ✅ `Golden_Antelope_SOP.md/.pdf` v1.1 (12 sections — 3 triggers, sweep+retest, wave labels)
-- ✅ `Golden_Antelope_Manual_SOP.md/.pdf` v1.1 (11 sections — pre-trade checklist, daily routine)
+- Golden_Antelope_SOP.md/.pdf v1.2 (13 sections incl. Journal usage)
+- Golden_Antelope_Manual_SOP.md/.pdf v1.1
 
 ### File audit
-- Lines: 1731 | Size: 75KB
-- Braces 172/172 ✅ | Parens 1195/1195 ✅
-- Functions: 46
-- 9/9 key modules verified
+- 1892 lines | 82KB
+- Braces 180/180 | Parens 1315/1315
+- 50+ functions
 
 ---
 
