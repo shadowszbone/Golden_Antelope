@@ -73,7 +73,7 @@ input int      SMC_SwingLen      = 5;
 input int      SMC_StructLookback= 80;
 input int      SMC_OB_Pivot      = 4;
 input int      SMC_OB_Confirm    = 5;
-input double   SMC_OB_DispATR    = 1.2;          // Displacement = ATR * this
+input double   SMC_OB_DispATR    = 0.8;          // Displacement = ATR * this (looser default)
 input int      SMC_OB_BaseWindow = 3;
 input int      SMC_FVG_Lookback  = 60;
 input int      SMC_PD_Lookback   = 120;
@@ -97,7 +97,12 @@ input color    TL_FibExtColor      = C'154,145,126';
 input int      TL_FibLabelSize     = 8;
 input int      TL_ZoneLabelSize    = 11;
 input int      TL_TrendWidth       = 2;
-input int      TL_ProjectionBars   = 12;
+input int      TL_TrendExtendBars  = 3;       // extension beyond newest pivot (keep short!)
+input int      TL_FibProjectBars   = 15;      // Fib levels extend forward by this many bars
+
+input group "=== SOP ENTRY GATE (strict SOP triggers) ==="
+input bool     UseStrictSopEntry   = true;    // require SOP-style trigger (zone + PA + close)
+input int      SOP_RejectLookback  = 3;       // bars to check for rejection candle
 
 input group "=== CORE INDICATORS ==="
 input int      EMA_Fast          = 8;
@@ -187,6 +192,8 @@ double   smcPDH = 0, smcPDL = 0, smcEquilibrium = 0;
 int      lastConfShown = 0;
 bool     lastConfIsLong = true;
 string   lastSetupType = "---";
+double   lastATR = 0;
+double   lastSpreadPips = 0;
 
 //============================================================
 //  PIP HELPERS (1 pip = 0.1 for XAUUSD 2-digit)
@@ -454,34 +461,25 @@ void DrawSmartTL()
    GA_DeletePrefix(PRE+"TL_");
    GA_DeletePrefix(PRE+"FIB_");
 
-   datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
    long bs = PeriodSeconds(PERIOD_M5);
-   datetime tProj = (datetime)((long)tNow + bs * TL_ProjectionBars);
 
-   //----- Diagonal trend lines (drawn even if no Fib setup) -----
-   if(tlBullPair && tlBullOldT > 0 && tlBullNewT > 0)
+   //----- Diagonal trend lines: from OLD pivot to NEW pivot + small extension -----
+   if(tlBullPair && tlBullOldT > 0 && tlBullNewT > 0 && tlBullNewT > tlBullOldT)
    {
-      // extend slope from old->new pivot to projection
+      datetime tEnd = (datetime)((long)tlBullNewT + bs * TL_TrendExtendBars);
       double dt = (double)((long)tlBullNewT - (long)tlBullOldT);
-      double endP = tlBullNewP;
-      if(dt > 0)
-      {
-         double slope = (tlBullNewP - tlBullOldP) / dt;
-         endP = tlBullNewP + slope * (double)((long)tProj - (long)tlBullNewT);
-      }
-      GA_Trend(PRE+"TL_BULL", tlBullOldT, tlBullOldP, tProj, endP,
+      double slope = (dt > 0) ? (tlBullNewP - tlBullOldP) / dt : 0;
+      double endP = tlBullNewP + slope * (double)((long)tEnd - (long)tlBullNewT);
+      GA_Trend(PRE+"TL_BULL", tlBullOldT, tlBullOldP, tEnd, endP,
                TL_BullColor, TL_TrendWidth, STYLE_SOLID, false, false);
    }
-   if(tlBearPair && tlBearOldT > 0 && tlBearNewT > 0)
+   if(tlBearPair && tlBearOldT > 0 && tlBearNewT > 0 && tlBearNewT > tlBearOldT)
    {
+      datetime tEnd = (datetime)((long)tlBearNewT + bs * TL_TrendExtendBars);
       double dt = (double)((long)tlBearNewT - (long)tlBearOldT);
-      double endP = tlBearNewP;
-      if(dt > 0)
-      {
-         double slope = (tlBearNewP - tlBearOldP) / dt;
-         endP = tlBearNewP + slope * (double)((long)tProj - (long)tlBearNewT);
-      }
-      GA_Trend(PRE+"TL_BEAR", tlBearOldT, tlBearOldP, tProj, endP,
+      double slope = (dt > 0) ? (tlBearNewP - tlBearOldP) / dt : 0;
+      double endP = tlBearNewP + slope * (double)((long)tEnd - (long)tlBearNewT);
+      GA_Trend(PRE+"TL_BEAR", tlBearOldT, tlBearOldP, tEnd, endP,
                TL_BearColor, TL_TrendWidth, STYLE_SOLID, false, false);
    }
 
@@ -491,7 +489,7 @@ void DrawSmartTL()
 
    datetime tLeft = (tlAnchorHiT < tlAnchorLoT) ? tlAnchorHiT : tlAnchorLoT;
    if(tLeft == 0) tLeft = iTime(_Symbol, PERIOD_M5, MathMin(50, iBars(_Symbol,PERIOD_M5)-1));
-   datetime tRight = tProj;
+   datetime tRight = (datetime)((long)iTime(_Symbol,PERIOD_M5,0) + bs * TL_FibProjectBars);
    double range = MathAbs(tlAnchorHi - tlAnchorLo);
    if(range <= 0) return;
 
@@ -981,6 +979,137 @@ double CalcSL_Short(double entry)
 }
 
 //============================================================
+//  SESSION + BOTTOM INFO BOX  (candle countdown, spread, ATR)
+//============================================================
+string GetSession(datetime t)
+{
+   MqlDateTime dt; TimeToStruct(t, dt);
+   int h = dt.hour;
+   if(h >= 0  && h < 7)  return "ASIA";
+   if(h >= 7  && h < 12) return "LONDON";
+   if(h >= 12 && h < 17) return "LONDON/NY";
+   if(h >= 17 && h < 21) return "NEW YORK";
+   return "LATE NY";
+}
+
+void DrawBottomInfo()
+{
+   if(!ShowCandleTimer) return;
+   datetime tNow = TimeCurrent();
+   int barSec = PeriodSeconds(PERIOD_M5);
+   int nextSec = (int)(barSec - ((long)tNow % barSec));
+   int mm = nextSec / 60, ss = nextSec % 60;
+   string countdown = StringFormat("%02d:%02d", mm, ss);
+   color cdC = (nextSec < 30) ? clrTomato : (nextSec < 90) ? clrOrange : clrLimeGreen;
+
+   // Background panel bottom-left
+   string bp = PRE+"BINFO_PANEL";
+   if(ObjectFind(0,bp)<0) ObjectCreate(0,bp,OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,bp,OBJPROP_CORNER,CORNER_LEFT_LOWER);
+   ObjectSetInteger(0,bp,OBJPROP_XDISTANCE,10);
+   ObjectSetInteger(0,bp,OBJPROP_YDISTANCE,10);
+   ObjectSetInteger(0,bp,OBJPROP_XSIZE,260);
+   ObjectSetInteger(0,bp,OBJPROP_YSIZE,130);
+   ObjectSetInteger(0,bp,OBJPROP_BGCOLOR,DashBgColor);
+   ObjectSetInteger(0,bp,OBJPROP_BORDER_COLOR,clrDodgerBlue);
+   ObjectSetInteger(0,bp,OBJPROP_BORDER_TYPE,BORDER_FLAT);
+   ObjectSetInteger(0,bp,OBJPROP_WIDTH,2);
+   ObjectSetInteger(0,bp,OBJPROP_BACK,false);
+   ObjectSetInteger(0,bp,OBJPROP_SELECTABLE,false);
+
+   int x=20, y=120, step=DashFontSize+5;
+   double atrPips = PriceToPips(lastATR);
+   string sessionTxt = GetSession(tNow);
+   color sesC = (sessionTxt=="LONDON" || sessionTxt=="NEW YORK" || sessionTxt=="LONDON/NY") ? clrLimeGreen : clrSilver;
+
+   LblCorner(PRE+"BI_H",  "-- SESSION / MARKET --",      x, y, clrGold,          CORNER_LEFT_LOWER); y-=step;
+   LblCorner(PRE+"BI_T",  StringFormat("Server Time  %s", TimeToString(tNow,TIME_DATE|TIME_MINUTES)), x, y, clrWhite, CORNER_LEFT_LOWER); y-=step;
+   LblCorner(PRE+"BI_CD", StringFormat("Next Candle  %s", countdown),  x, y, cdC,  CORNER_LEFT_LOWER); y-=step;
+   LblCorner(PRE+"BI_SP", StringFormat("Spread       %.1f pip", lastSpreadPips), x, y, clrAqua,  CORNER_LEFT_LOWER); y-=step;
+   LblCorner(PRE+"BI_AT", StringFormat("ATR(14)      %.1f pip", atrPips), x, y, clrYellow, CORNER_LEFT_LOWER); y-=step;
+   LblCorner(PRE+"BI_SE", StringFormat("Session      %s", sessionTxt), x, y, sesC,  CORNER_LEFT_LOWER);
+}
+
+void LblCorner(string name, string text, int x, int y, color clr, ENUM_BASE_CORNER corner)
+{
+   if(ObjectFind(0,name)<0) ObjectCreate(0,name,OBJ_LABEL,0,0,0);
+   ObjectSetString (0, name, OBJPROP_TEXT,      text);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,     clr);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE,  DashFontSize);
+   ObjectSetString (0, name, OBJPROP_FONT,      DashFont);
+   ObjectSetInteger(0, name, OBJPROP_CORNER,    corner);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN,    true);
+}
+
+//============================================================
+//  SOP ENTRY TRIGGERS  (strict rules from SOP)
+//============================================================
+bool SopBuyTrigger()
+{
+   if(!UseStrictSopEntry) return true;   // gate disabled
+   // Trigger A: TL setup active + bullish PA + price bounced up from zone (close > 50.0 or 61.8)
+   double c1 = iClose(_Symbol,PERIOD_M5,1);
+   double l1 = iLow  (_Symbol,PERIOD_M5,1);
+   bool paBull = IsPinBarBull() || IsBullEngulf();
+
+   bool tlTrigger = false;
+   if(tlDir == +1 && tlSetupActive && tlSetupLong && tlFib50 > 0 && tlFib618 > 0)
+   {
+      double zTop = MathMax(tlFib50, tlFib618);
+      double zBot = MathMin(tlFib50, tlFib618);
+      double tol = TL_TolerancePts * _Point;
+      // price must have dipped INTO zone in last N bars
+      bool touched = false;
+      for(int i=1; i<=SOP_RejectLookback; i++)
+         if(iLow(_Symbol,PERIOD_M5,i) <= zTop+tol && iLow(_Symbol,PERIOD_M5,i) >= zBot-tol)
+         { touched = true; break; }
+      // and last candle closed above 50.0 (50 is upper boundary of buy zone in bull)
+      if(touched && paBull && c1 > zTop - tol) tlTrigger = true;
+   }
+   // Trigger B: SMC — price in Bullish OB zone + bullish struct + bullish PA
+   bool smcTrigger = false;
+   if(smcStructDir == +1 && smcLastBullOB_H > 0)
+   {
+      double obBuf = PipsToPrice(5);
+      bool inZone = (l1 <= smcLastBullOB_H + obBuf && l1 >= smcLastBullOB_L - obBuf);
+      if(inZone && paBull) smcTrigger = true;
+   }
+   return (tlTrigger || smcTrigger);
+}
+
+bool SopSellTrigger()
+{
+   if(!UseStrictSopEntry) return true;
+   double c1 = iClose(_Symbol,PERIOD_M5,1);
+   double h1 = iHigh (_Symbol,PERIOD_M5,1);
+   bool paBear = IsPinBarBear() || IsBearEngulf();
+
+   bool tlTrigger = false;
+   if(tlDir == -1 && tlSetupActive && !tlSetupLong && tlFib50 > 0 && tlFib618 > 0)
+   {
+      double zTop = MathMax(tlFib50, tlFib618);
+      double zBot = MathMin(tlFib50, tlFib618);
+      double tol = TL_TolerancePts * _Point;
+      bool touched = false;
+      for(int i=1; i<=SOP_RejectLookback; i++)
+         if(iHigh(_Symbol,PERIOD_M5,i) >= zBot-tol && iHigh(_Symbol,PERIOD_M5,i) <= zTop+tol)
+         { touched = true; break; }
+      if(touched && paBear && c1 < zBot + tol) tlTrigger = true;
+   }
+   bool smcTrigger = false;
+   if(smcStructDir == -1 && smcLastBearOB_H > 0)
+   {
+      double obBuf = PipsToPrice(5);
+      bool inZone = (h1 >= smcLastBearOB_L - obBuf && h1 <= smcLastBearOB_H + obBuf);
+      if(inZone && paBear) smcTrigger = true;
+   }
+   return (tlTrigger || smcTrigger);
+}
+
+//============================================================
 //  3-PHASE TRAILING  (no fixed TP)
 //  Phase 2: profit >= 70 pip → SL = entry + 20 pip (BE+20)
 //  Phase 3: profit >= 100 pip → trail SL 40 pip behind current
@@ -1312,7 +1441,7 @@ void TryEntries(double ef, double em, double es, double rsi,
    {
       int sc = ConfluenceScore(true, ef,em,es,rsi,sK,sD,mM,mS,bid,ask);
       lastConfShown = sc; lastConfIsLong = true;
-      if(sc >= actMinConf)
+      if(sc >= actMinConf && SopBuyTrigger())
       {
          double sl = CalcSL_Long(ask);
          double slPips = PriceToPips(ask - sl);
@@ -1334,7 +1463,7 @@ void TryEntries(double ef, double em, double es, double rsi,
    {
       int sc = ConfluenceScore(false, ef,em,es,rsi,sK,sD,mM,mS,bid,ask);
       lastConfShown = sc; lastConfIsLong = false;
-      if(sc >= actMinConf)
+      if(sc >= actMinConf && SopSellTrigger())
       {
          double sl = CalcSL_Short(bid);
          double slPips = PriceToPips(sl - bid);
@@ -1435,6 +1564,9 @@ void OnTick()
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double atrVal = atrV[1];
+   lastATR        = atrVal;
+   lastSpreadPips = PriceToPips(ask - bid);
+   DrawBottomInfo();
 
    ApplyHybridMode(atrVal);
 
