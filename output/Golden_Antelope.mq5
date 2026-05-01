@@ -81,6 +81,23 @@ input color    SMC_BullOBColor   = C'40,150,90';
 input color    SMC_BearOBColor   = C'180,60,60';
 input color    SMC_BullFVGColor  = C'40,120,70';
 input color    SMC_BearFVGColor  = C'150,50,50';
+input color    SMC_BOS_BullColor = C'0,220,140';
+input color    SMC_BOS_BearColor = C'255,60,60';
+input color    SMC_CHoCH_BullColor = C'0,220,140';
+input color    SMC_CHoCH_BearColor = C'255,60,60';
+input int      SMC_StructWidth   = 2;
+input bool     ShowSMC_BOS       = true;
+input bool     ShowSMC_CHoCH     = true;
+input int      SMC_StructLabelSize = 9;
+input int      SMC_BoxLabelSize    = 9;
+input color    TL_FibMajorColor    = C'238,217,170';
+input color    TL_FibEntryColor    = C'246,190,112';
+input color    TL_FibMinorColor    = C'168,183,196';
+input color    TL_FibExtColor      = C'154,145,126';
+input int      TL_FibLabelSize     = 8;
+input int      TL_ZoneLabelSize    = 11;
+input int      TL_TrendWidth       = 2;
+input int      TL_ProjectionBars   = 12;
 
 input group "=== CORE INDICATORS ==="
 input int      EMA_Fast          = 8;
@@ -145,10 +162,15 @@ string   actModeName = "AUTO";
 // Smart Trendline state
 int      tlDir = 0;   // +1 bull, -1 bear, 0 none
 double   tlAnchorHi = 0, tlAnchorLo = 0;
+datetime tlAnchorHiT = 0, tlAnchorLoT = 0;
 double   tlFib50 = 0, tlFib618 = 0, tlFib100 = 0;
 bool     tlSetupActive = false;
 bool     tlSetupLong = false;
 int      tlTouchBarsAgo = -1;
+// Diagonal trend pivot pairs
+bool     tlBullPair=false, tlBearPair=false;
+datetime tlBullOldT=0, tlBullNewT=0; double tlBullOldP=0, tlBullNewP=0;
+datetime tlBearOldT=0, tlBearNewT=0; double tlBearOldP=0, tlBearNewP=0;
 
 // Smart SMC state
 double   smcLastBullOB_H = 0, smcLastBullOB_L = 0;
@@ -223,12 +245,71 @@ void ApplyHybridMode(double atrVal)
 }
 
 //============================================================
+//  GENERIC OBJECT HELPERS  (used by Smart TL + SMC visuals)
+//============================================================
+void GA_Trend(string name, datetime t1, double p1, datetime t2, double p2,
+              color clr, int width, ENUM_LINE_STYLE style,
+              bool ray=false, bool back=false)
+{
+   if(ObjectFind(0,name) >= 0) ObjectDelete(0,name);
+   ObjectCreate(0, name, OBJ_TREND, 0, t1, p1, t2, p2);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,      clr);
+   ObjectSetInteger(0, name, OBJPROP_STYLE,      style);
+   ObjectSetInteger(0, name, OBJPROP_WIDTH,      width);
+   ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT,  ray);
+   ObjectSetInteger(0, name, OBJPROP_RAY_LEFT,   false);
+   ObjectSetInteger(0, name, OBJPROP_BACK,       back);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+}
+void GA_Text(string name, datetime t, double price, string text,
+             color clr, int fontSize, ENUM_ANCHOR_POINT anchor=ANCHOR_LEFT,
+             string font="Arial")
+{
+   if(ObjectFind(0,name) >= 0) ObjectDelete(0,name);
+   ObjectCreate(0, name, OBJ_TEXT, 0, t, price);
+   ObjectSetString (0, name, OBJPROP_TEXT,       text);
+   ObjectSetString (0, name, OBJPROP_FONT,       font);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE,   fontSize);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,      clr);
+   ObjectSetInteger(0, name, OBJPROP_ANCHOR,     anchor);
+   ObjectSetInteger(0, name, OBJPROP_BACK,       false);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+}
+void GA_Box(string name, datetime t1, double pH, datetime t2, double pL,
+            color clr, bool fill=true, bool back=true,
+            int width=1, ENUM_LINE_STYLE style=STYLE_SOLID)
+{
+   datetime tA = (t1 < t2) ? t1 : t2;
+   datetime tB = (t1 > t2) ? t1 : t2;
+   double zH = (pH > pL) ? pH : pL;
+   double zL = (pH < pL) ? pH : pL;
+   if(ObjectFind(0,name) >= 0) ObjectDelete(0,name);
+   ObjectCreate(0, name, OBJ_RECTANGLE, 0, tA, zH, tB, zL);
+   ObjectSetInteger(0, name, OBJPROP_COLOR,      clr);
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR,    clr);
+   ObjectSetInteger(0, name, OBJPROP_FILL,       fill);
+   ObjectSetInteger(0, name, OBJPROP_BACK,       back);
+   ObjectSetInteger(0, name, OBJPROP_WIDTH,      width);
+   ObjectSetInteger(0, name, OBJPROP_STYLE,      style);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+}
+void GA_DeletePrefix(string prefix)
+{
+   for(int k=ObjectsTotal(0)-1; k>=0; k--)
+   { string nm = ObjectName(0, k);
+     if(StringFind(nm, prefix) == 0) ObjectDelete(0, nm); }
+}
+
+//============================================================
 //  SMART TRENDLINE (INLINED) — detect bull/bear trend + Fibo zone
 //============================================================
 void DetectSmartTrendline()
 {
    tlDir = 0; tlAnchorHi = 0; tlAnchorLo = 0;
+   tlAnchorHiT = 0; tlAnchorLoT = 0;
+   tlFib50 = 0; tlFib618 = 0; tlFib100 = 0;
    tlSetupActive = false; tlTouchBarsAgo = -1;
+   tlBullPair = false; tlBearPair = false;
 
    int total = iBars(_Symbol, PERIOD_M5);
    int lookback = MathMin(TL_Lookback, total - TL_SwingLength - 1);
@@ -243,7 +324,7 @@ void DetectSmartTrendline()
    if(CopyClose(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, c) < lookback) return;
    if(CopyTime (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, t) < lookback) return;
 
-   // Collect swings (most recent first)
+   // Collect swings (most recent first since arrays are series)
    double shP[], slP[];
    datetime shT[], slT[];
    int shI[], slI[];
@@ -266,49 +347,56 @@ void DetectSmartTrendline()
                  slP[n]=l[i]; slT[n]=t[i]; slI[n]=i; }
    }
 
-   // Detect bull trend: 3 ascending swing lows
-   if(ArraySize(slP) >= 3)
+   //----- Detect bull trend pair (3 ascending lows; in series: slP[0]>slP[1]>slP[2]) -----
+   for(int i = 0; i+2 < ArraySize(slP); i++)
    {
-      for(int i = 0; i < ArraySize(slP)-2; i++)
-         if(slP[i] > slP[i+1] && slP[i+1] > slP[i+2])
-         { tlDir = +1; break; }
+      if(slP[i] > slP[i+1] && slP[i+1] > slP[i+2])
+      {
+         tlBullPair  = true;
+         tlBullOldT  = slT[i+2]; tlBullOldP = slP[i+2];
+         tlBullNewT  = slT[i];   tlBullNewP = slP[i];
+         break;
+      }
    }
-   // Detect bear trend: 3 descending swing highs (takes priority of most recent)
-   if(ArraySize(shP) >= 3)
+   //----- Detect bear trend pair (3 descending highs) -----
+   for(int i = 0; i+2 < ArraySize(shP); i++)
    {
-      for(int i = 0; i < ArraySize(shP)-2; i++)
-         if(shP[i] < shP[i+1] && shP[i+1] < shP[i+2])
-         {
-            // Use whichever is more recent
-            if(tlDir == 0) tlDir = -1;
-            else
-            {
-               int bullIdx = (ArraySize(slP) > 0) ? slI[0] : 999999;
-               int bearIdx = shI[0];
-               if(bearIdx < bullIdx) tlDir = -1;  // bear pivot more recent
-            }
-            break;
-         }
+      if(shP[i] < shP[i+1] && shP[i+1] < shP[i+2])
+      {
+         tlBearPair  = true;
+         tlBearOldT  = shT[i+2]; tlBearOldP = shP[i+2];
+         tlBearNewT  = shT[i];   tlBearNewP = shP[i];
+         break;
+      }
    }
+   // pick most recent pivot to set tlDir
+   if(tlBullPair && tlBearPair)
+      tlDir = (TimeToInt(tlBullNewT) > TimeToInt(tlBearNewT)) ? +1 : -1;
+   else if(tlBullPair) tlDir = +1;
+   else if(tlBearPair) tlDir = -1;
 
-   // Compute Fib impulse (for zone)
+   //----- Find impulse for Fib zone -----
    double minR = TL_MinRangePts * _Point;
+
    if(tlDir == +1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
    {
-      // Buy zone: find anchorHigh -> anchorLow impulse (pullback zone)
+      // BUY: low (older = larger index) -> high (newer = smaller index) impulse up
       double bestH = 0, bestL = 0;
+      datetime bestHT = 0, bestLT = 0;
       for(int hi = 0; hi < ArraySize(shP); hi++)
          for(int li = 0; li < ArraySize(slP); li++)
          {
-            if(slI[li] < shI[hi] && (shI[hi] - slI[li]) <= TL_AnchorSearch)
+            // low must be OLDER than high (slI > shI in series mode)
+            if(slI[li] > shI[hi] && (slI[li] - shI[hi]) <= TL_AnchorSearch)
             {
                if(shP[hi] - slP[li] >= minR && shP[hi] > bestH)
-               { bestH = shP[hi]; bestL = slP[li]; }
+               { bestH = shP[hi]; bestL = slP[li]; bestHT = shT[hi]; bestLT = slT[li]; }
             }
          }
       if(bestH > 0)
       {
          tlAnchorHi = bestH; tlAnchorLo = bestL;
+         tlAnchorHiT = bestHT; tlAnchorLoT = bestLT;
          double range = bestH - bestL;
          tlFib50  = bestH - range * 0.500;
          tlFib618 = bestH - range * 0.618;
@@ -317,27 +405,31 @@ void DetectSmartTrendline()
    }
    else if(tlDir == -1 && ArraySize(shP) > 0 && ArraySize(slP) > 0)
    {
+      // SELL: high (older) -> low (newer) impulse down
       double bestH = 0, bestL = 1e18;
+      datetime bestHT = 0, bestLT = 0;
       for(int li = 0; li < ArraySize(slP); li++)
          for(int hi = 0; hi < ArraySize(shP); hi++)
          {
-            if(shI[hi] < slI[li] && (slI[li] - shI[hi]) <= TL_AnchorSearch)
+            if(shI[hi] > slI[li] && (shI[hi] - slI[li]) <= TL_AnchorSearch)
             {
                if(shP[hi] - slP[li] >= minR && slP[li] < bestL)
-               { bestH = shP[hi]; bestL = slP[li]; }
+               { bestH = shP[hi]; bestL = slP[li]; bestHT = shT[hi]; bestLT = slT[li]; }
             }
          }
       if(bestL < 1e18)
       {
          tlAnchorHi = bestH; tlAnchorLo = bestL;
+         tlAnchorHiT = bestHT; tlAnchorLoT = bestLT;
          double range = bestH - bestL;
+         // For sell, Fib 0.0 = LOW (start of retrace), Fib 100 = HIGH (full retrace)
          tlFib50  = bestL + range * 0.500;
          tlFib618 = bestL + range * 0.618;
          tlFib100 = bestH;
       }
    }
 
-   // Check setup active (price touched Fib zone in last N bars)
+   // Setup active = price touched the Fib zone in last N bars
    double tol = TL_TolerancePts * _Point;
    if(tlFib50 > 0 && tlFib618 > 0)
    {
@@ -354,43 +446,124 @@ void DetectSmartTrendline()
    if(ShowSmartTL) DrawSmartTL();
 }
 
+long TimeToInt(datetime t) { return (long)t; }
+
 void DrawSmartTL()
 {
-   // Clear old
-   for(int k = ObjectsTotal(0)-1; k >= 0; k--)
-   { string nm = ObjectName(0,k);
-     if(StringFind(nm, PRE+"TL_") == 0 || StringFind(nm, PRE+"FIB_") == 0) ObjectDelete(0, nm); }
-
-   if(tlDir == 0 || tlAnchorHi == 0 || tlAnchorLo == 0) return;
+   // Clear all prior TL objects
+   GA_DeletePrefix(PRE+"TL_");
+   GA_DeletePrefix(PRE+"FIB_");
 
    datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
-   datetime tExt = tNow + PeriodSeconds(PERIOD_M5) * 12;
+   long bs = PeriodSeconds(PERIOD_M5);
+   datetime tProj = (datetime)((long)tNow + bs * TL_ProjectionBars);
 
-   // Line from anchor low to anchor high (or vice versa)
-   string ln = PRE+"TL_LINE";
-   datetime tA = (tlDir == +1) ? iTime(_Symbol, PERIOD_M5, 5) : iTime(_Symbol, PERIOD_M5, 5);
-   // Just draw a label line at tlFib100 level & tlFib50/618 levels
-   // Keep simple: draw 3 horizontal lines Fib50 Fib618 Fib100 spanning current region
-   if(ShowSmartTL_Fibo)
+   //----- Diagonal trend lines (drawn even if no Fib setup) -----
+   if(tlBullPair && tlBullOldT > 0 && tlBullNewT > 0)
    {
-      color zc = (tlDir == +1) ? TL_ZoneBuyColor : TL_ZoneSellColor;
-      // Zone rectangle 50-61.8
-      string rn = PRE+"FIB_ZONE";
-      datetime tStart = iTime(_Symbol, PERIOD_M5, MathMin(20, iBars(_Symbol,PERIOD_M5)-1));
-      ObjectCreate(0, rn, OBJ_RECTANGLE, 0, tStart, tlFib50, tExt, tlFib618);
-      ObjectSetInteger(0, rn, OBJPROP_COLOR, zc);
-      ObjectSetInteger(0, rn, OBJPROP_FILL, true);
-      ObjectSetInteger(0, rn, OBJPROP_BACK, true);
-      ObjectSetInteger(0, rn, OBJPROP_SELECTABLE, false);
+      // extend slope from old->new pivot to projection
+      double dt = (double)((long)tlBullNewT - (long)tlBullOldT);
+      double endP = tlBullNewP;
+      if(dt > 0)
+      {
+         double slope = (tlBullNewP - tlBullOldP) / dt;
+         endP = tlBullNewP + slope * (double)((long)tProj - (long)tlBullNewT);
+      }
+      GA_Trend(PRE+"TL_BULL", tlBullOldT, tlBullOldP, tProj, endP,
+               TL_BullColor, TL_TrendWidth, STYLE_SOLID, false, false);
+   }
+   if(tlBearPair && tlBearOldT > 0 && tlBearNewT > 0)
+   {
+      double dt = (double)((long)tlBearNewT - (long)tlBearOldT);
+      double endP = tlBearNewP;
+      if(dt > 0)
+      {
+         double slope = (tlBearNewP - tlBearOldP) / dt;
+         endP = tlBearNewP + slope * (double)((long)tProj - (long)tlBearNewT);
+      }
+      GA_Trend(PRE+"TL_BEAR", tlBearOldT, tlBearOldP, tProj, endP,
+               TL_BearColor, TL_TrendWidth, STYLE_SOLID, false, false);
+   }
 
-      // 100 level (SL reference)
-      string l100 = PRE+"FIB_100";
-      ObjectCreate(0, l100, OBJ_TREND, 0, tStart, tlFib100, tExt, tlFib100);
-      ObjectSetInteger(0, l100, OBJPROP_COLOR, (tlDir==+1)?TL_BullColor:TL_BearColor);
-      ObjectSetInteger(0, l100, OBJPROP_STYLE, STYLE_DOT);
-      ObjectSetInteger(0, l100, OBJPROP_RAY_RIGHT, false);
-      ObjectSetInteger(0, l100, OBJPROP_WIDTH, 1);
-      ObjectSetInteger(0, l100, OBJPROP_SELECTABLE, false);
+   //----- Fibo levels + Entry zone -----
+   if(tlDir == 0 || tlAnchorHi == 0 || tlAnchorLo == 0) return;
+   if(!ShowSmartTL_Fibo) return;
+
+   datetime tLeft = (tlAnchorHiT < tlAnchorLoT) ? tlAnchorHiT : tlAnchorLoT;
+   if(tLeft == 0) tLeft = iTime(_Symbol, PERIOD_M5, MathMin(50, iBars(_Symbol,PERIOD_M5)-1));
+   datetime tRight = tProj;
+   double range = MathAbs(tlAnchorHi - tlAnchorLo);
+   if(range <= 0) return;
+
+   string p = PRE+"FIB_";
+   color majC = TL_FibMajorColor;
+   color entC = TL_FibEntryColor;
+   color minC = TL_FibMinorColor;
+   color extC = TL_FibExtColor;
+
+   if(tlDir == +1)
+   {
+      // BUY: 0.0=high, 100=low (retracement down from high)
+      double lv0   = tlAnchorHi;
+      double lv236 = tlAnchorHi - range * 0.236;
+      double lv382 = tlAnchorHi - range * 0.382;
+      double lv500 = tlAnchorHi - range * 0.500;
+      double lv618 = tlAnchorHi - range * 0.618;
+      double lv100 = tlAnchorLo;
+      double lv161 = tlAnchorHi + range * 0.618;
+
+      GA_Trend(p+"L000", tLeft, lv0,   tRight, lv0,   majC, 1, STYLE_SOLID);
+      GA_Trend(p+"L236", tLeft, lv236, tRight, lv236, minC, 1, STYLE_DOT);
+      GA_Trend(p+"L382", tLeft, lv382, tRight, lv382, minC, 1, STYLE_DOT);
+      GA_Trend(p+"L500", tLeft, lv500, tRight, lv500, entC, 2, STYLE_SOLID);
+      GA_Trend(p+"L618", tLeft, lv618, tRight, lv618, entC, 2, STYLE_SOLID);
+      GA_Trend(p+"L100", tLeft, lv100, tRight, lv100, majC, 1, STYLE_SOLID);
+      GA_Trend(p+"L161", tLeft, lv161, tRight, lv161, extC, 1, STYLE_DASH);
+
+      GA_Text(p+"T000", tRight, lv0,   "0.0  "  +DoubleToString(lv0,_Digits),   majC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T236", tRight, lv236, "23.6  " +DoubleToString(lv236,_Digits), minC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T382", tRight, lv382, "38.2  " +DoubleToString(lv382,_Digits), minC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T500", tRight, lv500, "50.0  " +DoubleToString(lv500,_Digits), entC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T618", tRight, lv618, "61.8  " +DoubleToString(lv618,_Digits), entC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T100", tRight, lv100, "100.0  "+DoubleToString(lv100,_Digits), majC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T161", tRight, lv161, "161.8  "+DoubleToString(lv161,_Digits), extC, TL_FibLabelSize, ANCHOR_RIGHT);
+
+      // Entry Zone Buy (50 - 61.8)
+      GA_Box(p+"ZONE", tLeft, lv500, tRight, lv618, TL_ZoneBuyColor, true, true, 1, STYLE_SOLID);
+      datetime tMid = (datetime)(((long)tLeft + (long)tRight)/2);
+      GA_Text(p+"ZTXT", tMid, (lv500+lv618)*0.5, "Entry Zone Buy", clrWhite, TL_ZoneLabelSize, ANCHOR_CENTER, "Arial Bold");
+   }
+   else if(tlDir == -1)
+   {
+      // SELL: 0.0=low, 100=high (retracement up from low)
+      double lv0   = tlAnchorLo;
+      double lv236 = tlAnchorLo + range * 0.236;
+      double lv382 = tlAnchorLo + range * 0.382;
+      double lv500 = tlAnchorLo + range * 0.500;
+      double lv618 = tlAnchorLo + range * 0.618;
+      double lv100 = tlAnchorHi;
+      double lv161 = tlAnchorLo - range * 0.618;
+
+      GA_Trend(p+"L000", tLeft, lv0,   tRight, lv0,   majC, 1, STYLE_SOLID);
+      GA_Trend(p+"L236", tLeft, lv236, tRight, lv236, minC, 1, STYLE_DOT);
+      GA_Trend(p+"L382", tLeft, lv382, tRight, lv382, minC, 1, STYLE_DOT);
+      GA_Trend(p+"L500", tLeft, lv500, tRight, lv500, entC, 2, STYLE_SOLID);
+      GA_Trend(p+"L618", tLeft, lv618, tRight, lv618, entC, 2, STYLE_SOLID);
+      GA_Trend(p+"L100", tLeft, lv100, tRight, lv100, majC, 1, STYLE_SOLID);
+      GA_Trend(p+"L161", tLeft, lv161, tRight, lv161, extC, 1, STYLE_DASH);
+
+      GA_Text(p+"T000", tRight, lv0,   "0.0  "  +DoubleToString(lv0,_Digits),   majC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T236", tRight, lv236, "23.6  " +DoubleToString(lv236,_Digits), minC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T382", tRight, lv382, "38.2  " +DoubleToString(lv382,_Digits), minC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T500", tRight, lv500, "50.0  " +DoubleToString(lv500,_Digits), entC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T618", tRight, lv618, "61.8  " +DoubleToString(lv618,_Digits), entC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T100", tRight, lv100, "100.0  "+DoubleToString(lv100,_Digits), majC, TL_FibLabelSize, ANCHOR_RIGHT);
+      GA_Text(p+"T161", tRight, lv161, "161.8  "+DoubleToString(lv161,_Digits), extC, TL_FibLabelSize, ANCHOR_RIGHT);
+
+      // Entry Zone Sell (50 - 61.8)
+      GA_Box(p+"ZONE", tLeft, lv500, tRight, lv618, TL_ZoneSellColor, true, true, 1, STYLE_SOLID);
+      datetime tMid = (datetime)(((long)tLeft + (long)tRight)/2);
+      GA_Text(p+"ZTXT", tMid, (lv500+lv618)*0.5, "Entry Zone Sell", clrWhite, TL_ZoneLabelSize, ANCHOR_CENTER, "Arial Bold");
    }
 }
 
@@ -406,6 +579,12 @@ void DetectSmartSMC(double atrVal)
    smcLastFVGBull_H=0; smcLastFVGBull_L=0;
    smcLastFVGBear_H=0; smcLastFVGBear_L=0;
    smcPDH=0; smcPDL=0; smcEquilibrium=0;
+
+   // Clear prior SMC visuals before redraw
+   GA_DeletePrefix(PRE+"SMC_BULL_OB");
+   GA_DeletePrefix(PRE+"SMC_BEAR_OB");
+   GA_DeletePrefix(PRE+"SMC_BULL_FVG");
+   GA_DeletePrefix(PRE+"SMC_BEAR_FVG");
 
    int total = iBars(_Symbol, PERIOD_M5);
    int need  = MathMax(SMC_StructLookback, MathMax(SMC_FVG_Lookback, SMC_PD_Lookback)) + 10;
@@ -438,6 +617,9 @@ void DetectSmartSMC(double atrVal)
 
    // Trend from most recent 2 swing highs
    if(ArraySize(shP) >= 2) smcStructDir = (shP[0] > shP[1]) ? +1 : -1;
+
+   // Draw BOS / CHoCH structure lines
+   DrawSMC_Structure(shP, shT, shI, ArraySize(shP), slP, slT, slI, ArraySize(slP));
 
    // Determine last BOS/CHoCH
    if(ArraySize(shP) >= 2 && ArraySize(slP) >= 2)
@@ -566,38 +748,120 @@ void DetectSmartSMC(double atrVal)
 void DrawSMC_OB(string tag, datetime tStart, double zH, double zL, color c)
 {
    string nm = PRE + "SMC_" + tag;
-   ObjectDelete(0, nm);
    datetime tEnd = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 30;
-   ObjectCreate(0, nm, OBJ_RECTANGLE, 0, tStart, zH, tEnd, zL);
-   ObjectSetInteger(0, nm, OBJPROP_COLOR, c);
-   ObjectSetInteger(0, nm, OBJPROP_FILL, true);
-   ObjectSetInteger(0, nm, OBJPROP_BACK, true);
-   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   GA_Box(nm, tStart, zH, tEnd, zL, c, true, true, 1, STYLE_SOLID);
+   string lbl = (StringFind(tag,"BULL")>=0) ? "Bullish OB" : "Bearish OB";
+   datetime tMid = (datetime)(((long)tStart + (long)tEnd)/2);
+   GA_Text(nm+"_T", tMid, (zH+zL)*0.5, lbl, clrBlack, SMC_BoxLabelSize, ANCHOR_CENTER, "Arial Bold");
 }
 void DrawSMC_FVG(string tag, datetime tStart, double zH, double zL, color c)
 {
    string nm = PRE + "SMC_" + tag;
-   ObjectDelete(0, nm);
    datetime tEnd = iTime(_Symbol, PERIOD_M5, 0) + PeriodSeconds(PERIOD_M5) * 20;
-   ObjectCreate(0, nm, OBJ_RECTANGLE, 0, tStart, zH, tEnd, zL);
-   ObjectSetInteger(0, nm, OBJPROP_COLOR, c);
-   ObjectSetInteger(0, nm, OBJPROP_FILL, true);
-   ObjectSetInteger(0, nm, OBJPROP_BACK, true);
-   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   GA_Box(nm, tStart, zH, tEnd, zL, c, true, true, 1, STYLE_SOLID);
+   datetime tMid = (datetime)(((long)tStart + (long)tEnd)/2);
+   GA_Text(nm+"_T", tMid, (zH+zL)*0.5, "FVG", clrWhite, 8, ANCHOR_CENTER, "Arial Bold");
 }
 void DrawSMC_PD()
 {
-   string nh = PRE+"SMC_PDH", nl = PRE+"SMC_PDL", ne = PRE+"SMC_EQ";
-   ObjectDelete(0, nh); ObjectDelete(0, nl); ObjectDelete(0, ne);
-   if(smcPDH > 0) { ObjectCreate(0, nh, OBJ_HLINE, 0, 0, smcPDH);
-     ObjectSetInteger(0, nh, OBJPROP_COLOR, clrOrange); ObjectSetInteger(0, nh, OBJPROP_STYLE, STYLE_DASH);
-     ObjectSetInteger(0, nh, OBJPROP_WIDTH, 1); ObjectSetInteger(0, nh, OBJPROP_SELECTABLE, false); }
-   if(smcPDL > 0) { ObjectCreate(0, nl, OBJ_HLINE, 0, 0, smcPDL);
-     ObjectSetInteger(0, nl, OBJPROP_COLOR, clrOrange); ObjectSetInteger(0, nl, OBJPROP_STYLE, STYLE_DASH);
-     ObjectSetInteger(0, nl, OBJPROP_WIDTH, 1); ObjectSetInteger(0, nl, OBJPROP_SELECTABLE, false); }
-   if(smcEquilibrium > 0) { ObjectCreate(0, ne, OBJ_HLINE, 0, 0, smcEquilibrium);
-     ObjectSetInteger(0, ne, OBJPROP_COLOR, clrGray); ObjectSetInteger(0, ne, OBJPROP_STYLE, STYLE_DOT);
-     ObjectSetInteger(0, ne, OBJPROP_WIDTH, 1); ObjectSetInteger(0, ne, OBJPROP_SELECTABLE, false); }
+   GA_DeletePrefix(PRE+"SMC_PD");
+   GA_DeletePrefix(PRE+"SMC_EQ");
+   datetime tNow = iTime(_Symbol, PERIOD_M5, 0);
+   long bs = PeriodSeconds(PERIOD_M5);
+   datetime tFrom = (datetime)((long)tNow - bs * MathMin(SMC_PD_Lookback, 80));
+   datetime tR    = (datetime)((long)tNow + bs * 30);
+
+   if(smcPDH > 0)
+   {
+      GA_Trend(PRE+"SMC_PDH", tFrom, smcPDH, tR, smcPDH, clrOrange, 1, STYLE_DASH);
+      GA_Text(PRE+"SMC_PDH_T", tR, smcPDH, "PDH  "+DoubleToString(smcPDH,_Digits), clrOrange, 9, ANCHOR_LEFT);
+   }
+   if(smcPDL > 0)
+   {
+      GA_Trend(PRE+"SMC_PDL", tFrom, smcPDL, tR, smcPDL, clrOrange, 1, STYLE_DASH);
+      GA_Text(PRE+"SMC_PDL_T", tR, smcPDL, "PDL  "+DoubleToString(smcPDL,_Digits), clrOrange, 9, ANCHOR_LEFT);
+   }
+   if(smcEquilibrium > 0)
+   {
+      GA_Trend(PRE+"SMC_EQ", tFrom, smcEquilibrium, tR, smcEquilibrium, clrSilver, 1, STYLE_DOT);
+      GA_Text(PRE+"SMC_EQ_T", tR, smcEquilibrium, "Equilibrium", clrSilver, 9, ANCHOR_LEFT);
+   }
+}
+
+//============================================================
+//  SMC STRUCTURE — BOS / CHoCH lines
+//============================================================
+void DrawSMC_Structure(double &shP[], datetime &shT[], int &shI[], int nH,
+                       double &slP[], datetime &slT[], int &slI[], int nL)
+{
+   GA_DeletePrefix(PRE+"SMC_STR_");
+   if(!ShowSMC_BOS && !ShowSMC_CHoCH) return;
+
+   bool bullTrend = (nH >= 2) ? (shP[0] > shP[1]) : true;
+   int maxMarks = 6;
+
+   // Highs: each consecutive pair
+   int limH = MathMin(nH - 1, maxMarks);
+   for(int i = 0; i < limH; i++)
+   {
+      bool higherHigh = shP[i] > shP[i+1];
+      string lbl; color clr;
+      if(higherHigh)
+      {
+         bool choch = !bullTrend;
+         lbl = choch ? "CHoCH" : "BOS";
+         clr = choch ? SMC_CHoCH_BullColor : SMC_BOS_BullColor;
+         if((choch && ShowSMC_CHoCH) || (!choch && ShowSMC_BOS))
+         {
+            string nm = PRE+"SMC_STR_H"+IntegerToString(i);
+            GA_Trend(nm, shT[i+1], shP[i+1], shT[i], shP[i+1], clr, SMC_StructWidth, STYLE_SOLID);
+            GA_Text(nm+"_T", shT[i], shP[i+1], lbl, clr, SMC_StructLabelSize, ANCHOR_LEFT_LOWER, "Arial Bold");
+         }
+      }
+      else
+      {
+         bool choch = bullTrend;
+         lbl = choch ? "CHoCH" : "BOS";
+         clr = choch ? SMC_CHoCH_BearColor : SMC_BOS_BearColor;
+         if((choch && ShowSMC_CHoCH) || (!choch && ShowSMC_BOS))
+         {
+            string nm = PRE+"SMC_STR_H"+IntegerToString(i);
+            GA_Trend(nm, shT[i+1], shP[i+1], shT[i], shP[i+1], clr, SMC_StructWidth, STYLE_SOLID);
+            GA_Text(nm+"_T", shT[i], shP[i+1], lbl, clr, SMC_StructLabelSize, ANCHOR_LEFT_LOWER, "Arial Bold");
+         }
+      }
+   }
+   // Lows
+   int limL = MathMin(nL - 1, maxMarks);
+   for(int i = 0; i < limL; i++)
+   {
+      bool lowerLow = slP[i] < slP[i+1];
+      string lbl; color clr;
+      if(lowerLow)
+      {
+         bool choch = bullTrend;
+         lbl = choch ? "CHoCH" : "BOS";
+         clr = choch ? SMC_CHoCH_BearColor : SMC_BOS_BearColor;
+         if((choch && ShowSMC_CHoCH) || (!choch && ShowSMC_BOS))
+         {
+            string nm = PRE+"SMC_STR_L"+IntegerToString(i);
+            GA_Trend(nm, slT[i+1], slP[i+1], slT[i], slP[i+1], clr, SMC_StructWidth, STYLE_SOLID);
+            GA_Text(nm+"_T", slT[i], slP[i+1], lbl, clr, SMC_StructLabelSize, ANCHOR_LEFT_UPPER, "Arial Bold");
+         }
+      }
+      else
+      {
+         bool choch = !bullTrend;
+         lbl = choch ? "CHoCH" : "BOS";
+         clr = choch ? SMC_CHoCH_BullColor : SMC_BOS_BullColor;
+         if((choch && ShowSMC_CHoCH) || (!choch && ShowSMC_BOS))
+         {
+            string nm = PRE+"SMC_STR_L"+IntegerToString(i);
+            GA_Trend(nm, slT[i+1], slP[i+1], slT[i], slP[i+1], clr, SMC_StructWidth, STYLE_SOLID);
+            GA_Text(nm+"_T", slT[i], slP[i+1], lbl, clr, SMC_StructLabelSize, ANCHOR_LEFT_UPPER, "Arial Bold");
+         }
+      }
+   }
 }
 
 //============================================================

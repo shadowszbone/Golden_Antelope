@@ -24,25 +24,25 @@ User language: **Malay/Indonesian**.
 
 ## What's been implemented (1 May 2026)
 
-### EA — Golden_Antelope.mq5
-- ✅ Smart Trendline INLINE: swing pivot detection, 3-swing trend confirm, Fib 50-61.8 zone draw, Fib 100 invalidation.
-- ✅ Smart SMC INLINE: BOS/CHoCH detection, OB (with ATR displacement filter), FVG 3-bar, PDH/PDL/Equilibrium.
-- ✅ Hybrid mode: AUTO/SCALPING/INTRADAY/SWING — auto-pick via ATR (8/20 pip thresholds).
+### EA — Golden_Antelope.mq5 (1459 baris, 62KB)
+- ✅ Smart Trendline INLINE: swing pivot, **diagonal trendline (BIRU bull / MERAH bear)** dilukis dari 3 pivot pair, 7 level Fibo (0.0/23.6/38.2/50.0/61.8/100.0/161.8) setiap satu dengan label harga di hujung kanan, **"Entry Zone Buy/Sell"** rectangle berlabel di tengah zone 50-61.8.
+- ✅ Smart SMC INLINE: BOS/CHoCH dilukis sebagai garis horizontal + label "BOS"/"CHoCH" pada setiap struktur swing, OB boxes dengan label "Bullish OB"/"Bearish OB" di tengah, FVG boxes dengan label "FVG", PDH/PDL/Equilibrium sebagai trend line + label di kanan chart.
+- ✅ FIX: arah BUY/SELL impulse Fibo dibetulkan (sebelum ini terbalik — anchor low mestilah lebih tua dari anchor high untuk BUY).
+- ✅ Hybrid mode AUTO/SCALPING/INTRADAY/SWING via ATR.
 - ✅ 3-Phase Trailing (no fixed TP): Phase 2 @ 70pip → BE+20, Phase 3 @ 100pip → 40pip step trail.
-- ✅ 10-logic Confluence scoring (EMA stack, EMA50 bias, RSI, Stoch, MACD, TL dir, Fib zone, SMC struct, OB/FVG hit, PDH/PDL/EQ).
-- ✅ Equity-based lot: base 0.01 @ $500, +0.01 per +$400, max 0.15.
-- ✅ Risk: Daily loss 5%, max 6 open trades, hard SL cap 100 pip + 12 pip buffer.
-- ✅ Dashboard: 9pt Arial Bold uniform, panel outline, account/lot/signal/TL/SMC sections.
-- ✅ Wave labels 1,2,3,4,5,A,B,C (no "W" prefix).
-- ✅ Entry & SL lines (thick, dashed SL) + live P/L label anchored right.
-- ✅ Custom candle colors (BULL=DodgerBlue, BEAR=Red), grid hidden.
+- ✅ 10-logic Confluence scoring.
+- ✅ Equity-based lot, daily loss 5%, max 6 trades, hard SL cap 100 pip.
+- ✅ Dashboard 9pt Arial Bold uniform, panel outline, account/lot/signal/TL/SMC sections.
+- ✅ Wave labels 1,2,3,4,5,A,B,C.
+- ✅ Entry & SL lines (thick) + live P/L label anchored right.
+- ✅ Custom candle colors (BULL=DodgerBlue, BEAR=Red).
+
+### Helper architecture
+- 3 fungsi generic drawing: `GA_Trend()`, `GA_Text()`, `GA_Box()`, `GA_DeletePrefix()` — disesuaikan dari Smart_SMC + Smart_Trendline source asli.
 
 ### SOPs
-- ✅ `/app/output/Golden_Antelope_SOP.md` + `.pdf` — EA SOP (11 sections).
-- ✅ `/app/output/Golden_Antelope_Manual_SOP.md` + `.pdf` — Manual trading SOP (11 sections, pre-trade checklist, daily routine).
-
-### Cleanup
-- ✅ Legacy `Golden_Antelier_V2.*` files removed.
+- ✅ `Golden_Antelope_SOP.md` + `.pdf`
+- ✅ `Golden_Antelope_Manual_SOP.md` + `.pdf`
 
 ---
 
