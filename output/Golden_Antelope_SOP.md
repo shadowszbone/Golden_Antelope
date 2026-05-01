@@ -45,12 +45,15 @@ EA cari **Elliott Wave count yang sah** dahulu (3 mandatory rules):
 
 ABC corrective: A break W5, B retrace, C extend beyond A.
 
-**Fib anchored to PREVIOUS wave (Wave 3 — biggest impulse leg):**
-- Bila harga retrace dari Wave 5 (Wave A correction), Fib pada W3 swing
-- Bila harga retrace dari Wave 3 (Wave 4), Fib pada W3 swing
-- Bila harga retrace dari Wave 1 (Wave 2), Fib pada W1 swing
+**Fib anchored to LAST COMPLETED IMPULSE LEG (Wave 5):**
+- Setiap kali Wave 5 selesai, Fib anchored pada **W4→W5 swing** (= leg paling terkini)
+- Bila harga retrace dari Wave 5 (form Wave A→B→C correction), zone 50-61.8 dari W4-W5 swing = potential B retrace target = entry zone
+- Kalau pattern tak detected → fallback absolute swing H/L 400 bar
 
-Kalau Elliott pattern tak detected, fallback ke absolute swing H/L 400 bar.
+**2 Cycles displayed (NEW v1.4):**
+- **Cycle terkini** (warna terang: kuning/aqua untuk 1-5, orange/lime untuk A-C)
+- **Cycle sebelum** (warna dim: amber gelap, font lagi kecil) — untuk konteks struktur
+- Kalau cycle terkini hanya complete impulse (1-5) tanpa ABC, hanya 5 wave dilukis. ABC ditambah bila correction selesai.
 
 **Trendline diagonal** = OLDER anchor → NEWER anchor (Wave 3 start → Wave 3 end):
 - Bull = 🔵 BIRU

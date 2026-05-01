@@ -1001,17 +1001,17 @@ bool EW_ValidImpulse(double &p[], int &dir[], int s)
 
    if(d0 == +1)
    {
-      // Up impulse: highs higher, lows higher
-      // Rule 1: W2 not retrace 100% of W1 → W2e > W1s
+      // Up impulse
+      // Rule 1: W2 not retrace 100% of W1
       if(W2e <= W1s) return false;
-      // Rule 3: W4 not overlap W1 territory → W4e > W1e
+      // Rule 3: W4 not overlap W1 territory
       if(W4e <= W1e) return false;
-      // Rule 2: W3 not shortest
+      // Rule 2: W3 not shortest among W1, W3, W5
       if(W3len < W1len && W3len < W5len) return false;
-      // W3 must close above W1 high (true impulse continuation)
+      // W3 must end higher than W1 end (impulse continuation)
       if(W3e <= W1e) return false;
-      // W5 must close above W3 high (or near; allow equal for truncated 5th)
-      if(W5e <= W3e * 0.999) return false;
+      // W5 typically extends past W3, but allow truncated 5th (within 1%)
+      // (no hard reject)
    }
    else
    {
@@ -1019,7 +1019,6 @@ bool EW_ValidImpulse(double &p[], int &dir[], int s)
       if(W4e >= W1e) return false;
       if(W3len < W1len && W3len < W5len) return false;
       if(W3e >= W1e) return false;
-      if(W5e >= W3e * 1.001) return false;
    }
    return true;
 }
@@ -1101,55 +1100,55 @@ void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
    ArrayResize(fP, m); ArrayResize(fT, m); ArrayResize(fDir, m);
    if(m < 6) return;
 
-   // Scan from newest back to find valid Elliott impulses + corrections
-   // Save up to 2 completed cycles (8 labelled pivots each)
-   int cycleStart[2];   // start index in f[] for each cycle's W1 START
+   // Scan from newest back to find Elliott impulses (with optional ABC)
+   // Save up to 2 cycles
+   int cycleStart[2];
+   int cycleHasABC[2];
+   cycleHasABC[0] = 0; cycleHasABC[1] = 0;
    int cyclesFound = 0;
 
-   // try every possible W1 start (need 6 points for impulse; 9 total for full 1-5+ABC)
-   for(int s = m - 9; s >= 0 && cyclesFound < 2; s--)
+   for(int s = m - 6; s >= 0 && cyclesFound < 2; s--)
    {
-      if(EW_ValidImpulse(fP, fDir, s) && EW_ValidCorrection(fP, fDir, s+5, fDir[s]))
+      if(EW_ValidImpulse(fP, fDir, s))
       {
          cycleStart[cyclesFound] = s;
+         // Check optional ABC after impulse
+         if(s+8 < m && EW_ValidCorrection(fP, fDir, s+5, fDir[s]))
+            cycleHasABC[cyclesFound] = 1;
+         else
+            cycleHasABC[cyclesFound] = 0;
          cyclesFound++;
-         s -= 8;   // skip past this cycle to find an earlier one
+         // Skip past this cycle to find an earlier independent one
+         s -= (cycleHasABC[cyclesFound-1] ? 8 : 5);
       }
    }
 
-   if(cyclesFound == 0)
+   if(cyclesFound > 0)
    {
-      // Fallback: try just impulse (5 waves) without ABC
+      // Anchor Fib on Wave 5 (W4 end → W5 end) of the most recent cycle = the last completed impulse leg
+      int s0 = cycleStart[0];
+      ewLastImpStart  = fP[s0+4];  ewLastImpStartT = fT[s0+4];   // W4 end
+      ewLastImpEnd    = fP[s0+5];  ewLastImpEndT   = fT[s0+5];   // W5 end
+      ewLastImpDir    = fDir[s0];                                 // overall impulse direction
+      ewHasValidCount = true;
+   }
+   else
+   {
+      // Fallback: just impulse without ABC
       for(int s = m - 6; s >= 0; s--)
       {
          if(EW_ValidImpulse(fP, fDir, s))
          {
             cycleStart[0] = s;
+            cycleHasABC[0] = 0;
             cyclesFound = 1;
-            // For Fib anchoring, mark last impulse leg
-            ewLastImpStart  = fP[s];   ewLastImpStartT = fT[s];
-            ewLastImpEnd    = fP[s+1]; ewLastImpEndT   = fT[s+1];
+            ewLastImpStart  = fP[s+4];   ewLastImpStartT = fT[s+4];
+            ewLastImpEnd    = fP[s+5];   ewLastImpEndT   = fT[s+5];
             ewLastImpDir    = fDir[s];
             ewHasValidCount = true;
             break;
          }
       }
-   }
-   else
-   {
-      // Use most recent (smallest cyclesFound idx... actually we scan newest first so cycleStart[0] = newest)
-      int s0 = cycleStart[0];
-      // The most-recent COMPLETED single wave to use as Fib anchor:
-      // If correction A-C has fully formed, anchor on Wave 5 (last impulse leg)
-      // This is what "previous wave for retracement" usually means after impulse completes.
-      // If price now starting new cycle, retraces wave C
-      // Default: anchor on the very last completed wave segment (s0+7 → s0+8)
-      // But for clarity, anchor on biggest impulse leg (W3) for confluence
-      // Use W3 (s0+2 → s0+3) as anchor — biggest, most reliable
-      ewLastImpStart  = fP[s0+2];  ewLastImpStartT = fT[s0+2];
-      ewLastImpEnd    = fP[s0+3];  ewLastImpEndT   = fT[s0+3];
-      ewLastImpDir    = fDir[s0+2] == 0 ? fDir[s0] : fDir[s0];
-      ewHasValidCount = true;
    }
 
    // Draw labels + zigzag for each cycle found
@@ -1157,33 +1156,42 @@ void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
    for(int cy=0; cy<cyclesFound; cy++)
    {
       int s = cycleStart[cy];
-      int maxK = (s+8 < m) ? 8 : (m - s - 1);
-      // Draw start of W1 as anchor (no label, just origin point for zigzag)
+      int waveCount = cycleHasABC[cy] ? 8 : 5;
+      // Don't exceed array
+      if(s + 1 + waveCount > m) waveCount = m - s - 1;
+      bool isOlder = (cy > 0);
+      int fontSz   = isOlder ? (WaveLabelFontSize - 2) : WaveLabelFontSize;
+      int lineW    = isOlder ? MathMax(1, WaveLineWidth - 1) : WaveLineWidth;
+      color lineC  = isOlder ? C'140,110,40' : WaveLineColor;   // dim amber for older
+
       double prevP = fP[s];
       datetime prevT = fT[s];
-      for(int k=0; k<maxK; k++)
+      for(int k=0; k<waveCount; k++)
       {
          int j = s + 1 + k;
          double price = fP[j];
          datetime tm  = fT[j];
          int     d    = fDir[j];
 
-         // Wave label
          string lbl = labels[k];
          color clr;
-         if(k < 5) clr = (d==+1) ? clrYellow : clrAqua;     // impulse 1-5: yellow/aqua
-         else      clr = (d==+1) ? clrOrange : clrLime;     // correction A-C: orange/lime
+         if(k < 5) clr = (d==+1) ? clrYellow : clrAqua;     // impulse 1-5
+         else      clr = (d==+1) ? clrOrange : clrLime;     // correction A-C
+         if(isOlder)
+         {
+            // Dim colors for older cycle
+            clr = (k < 5) ? C'180,160,40' : C'180,120,40';
+         }
          double off = PipsToPrice(WaveLabelOffset) * (d==+1 ? 1 : -1);
          ENUM_ANCHOR_POINT ach = (d==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
          string nm = StringFormat("%sWAVE_LBL_C%d_%d", PRE, cy, k);
-         GA_Text(nm, tm, price + off, lbl, clr, WaveLabelFontSize, ach, "Arial Bold");
+         GA_Text(nm, tm, price + off, lbl, clr, fontSz, ach, "Arial Bold");
 
-         // Wave zigzag line (segment from prev pivot to this one)
          if(ShowWaveLine)
          {
             string ln = StringFormat("%sWAVE_LN_C%d_%d", PRE, cy, k);
             GA_Trend(ln, prevT, prevP, tm, price,
-                     WaveLineColor, WaveLineWidth, STYLE_SOLID, false, false);
+                     lineC, lineW, STYLE_SOLID, false, false);
          }
          prevP = price; prevT = tm;
       }
