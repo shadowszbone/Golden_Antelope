@@ -1,57 +1,80 @@
-# Golden Antelope — Manual Trading SOP
+# Golden Antelope — Manual Trading SOP v1.1
 
-**Untuk:** Trader yang nak trade manual menggunakan logik yang sama macam EA Golden Antelope  
-**Symbol:** XAUUSD  
-**Timeframe utama:** M5 (boleh konfirm di M15 / H1)  
+**Untuk:** Trader manual yang nak ikut logik Golden Antelope EA
+**Symbol:** XAUUSD
+**TF utama:** M5 (konfirm M15/H1)
 **Pip:** 1 pip = 0.10
 
 ---
 
 ## 1. Mindset Asas
 
-- Jangan entry semata-mata sebab nampak satu signal. Cari **5+ confluence dari 10**.
-- Trend (Smart TL) + Struktur (SMC) MESTI selari sebelum cari entry.
-- Patuhi 3-Phase Trailing — JANGAN move SL ke arah loss bila trade running.
+- **5+ confluence dari 10** sebelum entry
+- Trend (Smart TL) + Struktur (SMC) MESTI selari
+- **Patuhi 3-Phase Trailing** — JANGAN move SL ke arah loss
+- **Sekarang ada 3 jenis entry trigger** — pilih yang sesuai
 
 ---
 
-## 2. Step-by-Step Manual Setup
+## 2. Step-by-Step Manual
 
-### Step 1 — Tentukan arah dari Smart Trendline
-- Tarik trendline dari 3 swing low naik = **BULL (cari BUY sahaja)**.
-- Tarik trendline dari 3 swing high turun = **BEAR (cari SELL sahaja)**.
-- Kalau struktur tak jelas (sideways) → **NO TRADE**.
+### Step 1 — Identifikasi Smart Trendline
+- Cari major swing **HIGH + LOW** dalam 400 bar terakhir
+- Tarik trendline dari pivot lama → pivot baru
+- Bull (L lama → H baru) = 🔵 cari **BUY**
+- Bear (H lama → L baru) = 🔴 cari **SELL**
+- Sideways → **NO TRADE**
 
 ### Step 2 — Lukis Fibo zone (50 - 61.8)
-- Dari impulse terakhir (anchor swing high & low).
-- Zone 50-61.8 = **entry zone**. 100.0 = invalidation level.
+- Anchor: swing HIGH + swing LOW dari Step 1
+- Zone 50-61.8 = entry zone
+- Fib 100.0 = invalidation level
+- Fib 161.8 = TP extension target
 
 ### Step 3 — Konfirmasi SMC
-- **Bull bias:** kena ada BOS naik atau CHoCH bullish baru.
-- **Bear bias:** kena ada BOS turun atau CHoCH bearish baru.
-- Tunggu price retrace ke OB / FVG yang relevan.
+- BOS naik / CHoCH bullish baru → bias bull
+- BOS turun / CHoCH bearish baru → bias bear
+- Tunggu retrace ke OB / FVG yang relevan
 
-### Step 4 — Confluence Check (5+ dari 10)
-- [ ] Trendline arah selari (Smart TL Biru/Merah)
+### Step 4 — Wave Count (Bonus)
+EA auto-tunjuk 8 wave labels (1,2,3,4,5,A,B,C). Gunakan ini untuk:
+- Wave 2 retraces Wave 1 → cari entry continuation
+- Wave 4 retraces Wave 3 → cari entry continuation
+- Wave B retraces Wave A → cari entry C
+
+### Step 5 — Confluence Check (5+ dari 10)
+- [ ] Smart TL arah selari (BIRU/MERAH)
 - [ ] Harga dalam Fibo zone 50-61.8
-- [ ] SMC struktur selari (BOS / CHoCH baru)
-- [ ] Harga sentuh OB / FVG demand (BUY) atau supply (SELL)
-- [ ] EMA8 > EMA21 > EMA50 (BUY) atau songsang (SELL)
-- [ ] Harga atas EMA50 (BUY) atau bawah (SELL)
-- [ ] RSI > 50 (BUY) atau < 50 (SELL)
-- [ ] Stochastic %K > %D (BUY) atau < (SELL)
+- [ ] SMC struktur selari (BOS/CHoCH baru)
+- [ ] Harga sentuh OB / FVG yang relevan
+- [ ] EMA8 > 21 > 50 (BUY) atau songsang
+- [ ] Harga atas/bawah EMA50
+- [ ] RSI bias selari
+- [ ] Stochastic bias selari
 - [ ] MACD bias selari
-- [ ] Confluence dengan PDH / PDL / Equilibrium
+- [ ] Confluence dengan PDH/PDL/Equilibrium
 
-### Step 5 — Tunggu Trigger Candle
-- **BUY:**
-  - Bullish pin bar / engulfing dalam zone, ATAU
-  - Mini CHoCH bullish di M1/M5 dalam zone, ATAU
-  - Sweep low kecil + reject + candle close atas 61.8 / 50.0
-- **SELL:**
-  - Bearish pin bar / engulfing dalam zone, ATAU
-  - Mini CHoCH bearish di M1/M5 dalam zone, ATAU
-  - Sweep high kecil + reject + candle close bawah 61.8 / 50.0
+### Step 6 — TIGA jenis Trigger Entry
+
+#### 🎯 Trigger A — Trendline Fibo Bounce
+- Harga sentuh zone 50-61.8
+- Pin bar / engulfing dalam zone
+- Candle close balik keluar zone (ke 50.0 untuk BUY, 61.8 untuk SELL)
+
+#### 🎯 Trigger B — SMC Order Block
+- Harga dalam Bullish OB / Bearish OB box
+- Pin bar / engulfing confirm
+- Struct bias selari
+
+#### 🎯 Trigger C — Liquidity Sweep + Retest ⭐ NEW
+- Wick break PDH/PDL **TAPI** close balik (failed breakout = liquidity grab)
+- CHoCH dalam arah bertentangan muncul
+- Tunggu harga retrace balik ke PDH/PDL (±10 pip)
+- Pin bar / engulfing confirm di level
+- Entry SELL kat retest PDH (selepas sweep + bear CHoCH)
+- Entry BUY kat retest PDL (selepas sweep + bull CHoCH)
+
+> Gunakan **TRIGGER C** untuk capture reversal moves yang biasanya terlepas — high R/R setup di key liquidity levels.
 
 ---
 
@@ -59,111 +82,111 @@
 
 | Setup | SL placement |
 |-------|--------------|
-| BUY (Trendline) | Bawah swing low / Fib 100.0 + buffer (spread + sedikit ruang) |
-| SELL (Trendline) | Atas swing high / Fib 100.0 + buffer |
-| BUY (SMC) | Bawah low Bullish OB + 1-3 candle wick atau 0.1-0.25 ATR |
-| SELL (SMC) | Atas high Bearish OB + buffer yang sama |
+| BUY (TL Fibo) | Bawah swing low / Fib 100 + buffer (spread + 5-10 pip) |
+| SELL (TL Fibo) | Atas swing high / Fib 100 + buffer |
+| BUY (SMC OB) | Bawah Bullish OB low + 1-3 candle wick atau 0.1-0.25 ATR |
+| SELL (SMC OB) | Atas Bearish OB high + buffer |
+| BUY (Sweep PDL) | Bawah swept candle low + 5 pip |
+| SELL (Sweep PDH) | Atas swept candle high + 5 pip |
 
-**Hard cap: maksimum 100 pip.** Kalau SL keluar dari range ini, refine zone di lower TF atau **skip setup**.
+**Hard cap: max 100 pip.** Kalau SL > 100 pip, refine LTF atau **skip**.
 
 ---
 
-## 4. Take Profit — TIADA TP TETAP, GUNA TRAILING
-
-Ini perbezaan utama Golden Antelope dengan SOP biasa:
+## 4. NO FIXED TP — GUNA TRAILING
 
 | Phase | Trigger | Tindakan |
 |-------|---------|----------|
-| Phase 1 | Profit < 70 pip | **JANGAN sentuh SL.** Biar trade jalan. |
-| Phase 2 | Profit >= **70 pip** | Move SL ke **Entry + 20 pip** (Break Even + 20). |
-| Phase 3 | Profit >= **100 pip** | Mula trail manual: SL = harga semasa - **40 pip** (BUY) atau + 40 pip (SELL). |
+| Phase 1 | Profit < 70 pip | **JANGAN sentuh SL** |
+| Phase 2 | Profit >= **70 pip** | Move SL ke **Entry + 20 pip** |
+| Phase 3 | Profit >= **100 pip** | Trail SL **40 pip belakang harga** |
 
-### Cara trail Phase 3 manual:
-- Setiap kali harga bergerak ke arah profit lebih jauh, geser SL agar sentiasa **40 pip di belakang harga semasa**.
-- JANGAN tarik SL ke arah loss.
-- Kalau SL hit, terima — trade ditutup dengan profit terkunci.
+### Phase 3 Manual Method:
+- Setiap 10-20 pip baru, geser SL agar 40 pip dari current price
+- JANGAN tarik balik SL
+- Kalau SL hit, terima — profit dah locked
 
-### Reference TP (kalau anda mahu manual close awal)
+### TP Reference (kalau mahu close awal):
 - TP1: Equilibrium / mid-range
-- TP2: Previous high (BUY) / low (SELL) atau liquidity pool
+- TP2: Previous high (BUY) / previous low (SELL)
 - TP3: Bearish OB (BUY) / Bullish OB (SELL) atau PDH/PDL
+- TP4: Fib 161.8 extension
 
-> Tip: Kalau guna TP berlapis, close 50% di TP1 dan biar baki guna trailing.
+> Tip: Close 50% di TP1, baki guna trailing.
 
 ---
 
 ## 5. Zone Invalidation
 
-- **Bullish OB invalid** kalau candle close BAWAH zone low.
-- **Bearish OB invalid** kalau candle close ATAS zone high.
-- Trendline **invalid** kalau harga break Fib 100.0 sebelum entry.
-- Zone yang dah disentuh **3 kali atau lebih** = quality turun. Best entry biasanya **first tap atau second tap** sahaja.
-- Zone terlalu besar sampai SL > 100 pip = **skip**.
+- **Bullish OB invalid** kalau candle close BAWAH zone low
+- **Bearish OB invalid** kalau candle close ATAS zone high
+- **Trendline invalid** kalau harga break Fib 100.0
+- **Sweep invalid** kalau >50 bar lepas tanpa retest
+- Zone disentuh 3+ kali = quality drop. Best: **first/second tap**
 
 ---
 
-## 6. Mod Trading Manual
+## 6. Mod Manual
 
-| Mod | Bila guna | Confluence min | Hold target |
-|-----|-----------|----------------|-------------|
-| **Scalping** | ATR rendah (<=8 pip), session sepi | 4 / 10 | 20-50 pip |
-| **Intraday** | ATR sederhana (9-20 pip), London/NY | 5 / 10 | 70-150 pip |
-| **Swing** | ATR tinggi (>20 pip), news / berita besar | 6 / 10 | 200+ pip |
-
-Mod scalping SL pendek (15-30 pip), mod swing SL lebar (60-100 pip).
+| Mod | ATR | Min Conf | Hold |
+|-----|-----|----------|------|
+| Scalping | <=8 pip | 4/10 | 20-50 pip |
+| Intraday | 9-20 pip | 5/10 | 70-150 pip |
+| Swing | >20 pip | 6/10 | 200+ pip |
 
 ---
 
 ## 7. Risk Per Trade
 
-- Max risk per trade: **1-2% modal**.
-- Max trade serentak: **6 posisi** (sama macam EA).
-- Daily loss limit: **5%** — stop trading hari itu kalau hit.
+- **1-2% modal max** per trade
+- **6 posisi serentak** max
+- **5% daily loss limit** — stop trading hari itu
 
 ---
 
 ## 8. Pre-Trade Checklist
 
-Sebelum klik BUY / SELL, tanya diri:
+Sebelum klik BUY/SELL:
 
-1. [ ] Trendline arah jelas (BIRU atau MERAH)?
-2. [ ] Harga dalam Fibo zone 50-61.8?
-3. [ ] SMC struktur selari (BOS/CHoCH baru)?
-4. [ ] Confluence 5+ dari 10?
-5. [ ] Trigger candle confirm dah keluar?
-6. [ ] SL clear (<= 100 pip), buffer dah masuk?
-7. [ ] Lot size ikut risk 1-2%?
-8. [ ] Tiada news high-impact dalam 30 minit?
+1. [ ] Smart TL arah jelas?
+2. [ ] Mana trigger anda guna? (A: Fibo / B: OB / C: Sweep)
+3. [ ] Confluence 5+ dari 10?
+4. [ ] Trigger candle confirm dah keluar?
+5. [ ] SL clear (<= 100 pip)?
+6. [ ] Lot size = 1-2% risk?
+7. [ ] Tiada news high-impact 30 min lagi?
+8. [ ] Wave count masuk akal?
 
-Kalau **YA semua** → entry. Kalau ada satu **TIDAK** → skip atau tunggu.
+Semua YA → entry. Ada satu TIDAK → **skip atau tunggu**.
 
 ---
 
-## 9. Common Mistakes (Elakkan)
+## 9. Common Mistakes
 
-- Entry blind sebab nampak zone — TIADA confirmation.
-- Move SL ke arah loss bila trade nearing SL.
-- Greedy — tutup awal sebelum Phase 2 (70 pip).
-- Re-enter selepas SL hit pada setup yang sama (zone dah invalid).
-- Trade masa news tanpa rancangan.
-- Ubah Phase 2/3 trailing rule ikut perasaan.
+- ❌ Entry blind sebab nampak zone (no trigger)
+- ❌ Move SL ke loss bila trade nearing SL
+- ❌ Greedy — close awal sebelum Phase 2 (70 pip)
+- ❌ Re-enter selepas SL hit pada zone yang sama
+- ❌ Trade masa news tanpa rancangan
+- ❌ Ubah Phase 2/3 trailing ikut perasaan
+- ❌ Skip Trigger C — banyak terlepas reversal opportunities
 
 ---
 
 ## 10. Daily Routine
 
-- **Sebelum London open:** Mark PDH / PDL / Equilibrium, identify zone H4 / H1.
-- **Masa London:** Cari setup A+ confluence, max 2-3 trade.
-- **Masa NY:** Manage open trade, cari setup tambahan ikut momentum.
-- **Asia:** Reduce size atau no trade kalau ATR rendah.
-- **Akhir hari:** Review trade, journal setup yang berjaya & gagal.
+- **Pre-London:** Mark PDH/PDL, identify zone H4/H1, scan untuk Wave structure
+- **London:** Cari A+ setup, max 2-3 trade
+- **NY:** Manage trades, cari setup tambahan ikut momentum
+- **Asia:** Reduce size, kalau ATR rendah → scalping mod sahaja
+- **End-day:** Journal trades — Trigger mana yang win/lose, refine
 
 ---
 
 ## 11. Disclaimer
 
-SOP ini adalah panduan strategi. Trading XAUUSD berisiko tinggi. Demo minimum 2 minggu sebelum live. Patuhi risk management dan trailing rule — itu yang membezakan profit konsisten dengan account blow-up.
+SOP ini panduan strategi. Trading XAUUSD berisiko tinggi. Demo minimum 2 minggu. **Patuhi risk management & trailing rule** — itu yang membezakan profit konsisten dengan account blow-up.
 
 ---
 
-*Manual Trading SOP — Golden Antelope v1.0 — XAUUSD M5*
+*Manual Trading SOP — Golden Antelope v1.1 — XAUUSD M5*

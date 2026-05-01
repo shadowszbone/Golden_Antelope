@@ -1,173 +1,210 @@
-# Golden Antelope EA — Standard Operating Procedure (SOP)
+# Golden Antelope EA — Standard Operating Procedure (SOP) v1.1
 
-**Version:** 1.0  
-**Symbol:** XAUUSD  
-**Timeframe:** M5  
-**Pip definition:** 1 pip = 0.10 (XAUUSD 2-digit broker)  
+**Version:** 1.1 (updated dengan 3-trigger entry + Liquidity Sweep + Wave Labels)
+**Symbol:** XAUUSD
+**Timeframe:** M5
+**Pip definition:** 1 pip = 0.10 (XAUUSD 2-digit broker)
 **Magic Number:** 20260130
 
 ---
 
 ## 1. Konsep EA
 
-Golden Antelope adalah EA hybrid yang menggabungkan **Smart Trendline** + **Smart SMC** secara INLINE (tiada `iCustom`, tiada `#resource`, tiada indicator file luar). Semua logik matematik di-port terus ke dalam satu fail `Golden_Antelope.mq5`.
+Golden Antelope adalah EA hybrid yang INLINE Smart Trendline + Smart SMC dalam satu fail tunggal `Golden_Antelope.mq5`. Tiada `iCustom`, tiada `#resource`, tiada indicator file luar.
 
-EA bekerja dalam 3 mod:
+EA bekerja dalam 3 mod automatic:
 
 | Mod | ATR (pip) | Min Confluence | Cooldown | Sasaran |
 |-----|-----------|----------------|----------|---------|
-| SCALPING | <= 8 | 4 / 10 | 30 saat | Entry pantas, gerakan kecil |
+| SCALPING | <= 8 | 4 / 10 | 30 saat | Entry pantas |
 | INTRADAY | 9 - 20 | 5 / 10 | 60 saat | Setup harian utama |
-| SWING | > 20 | 6 / 10 | 120 saat | Trend besar, hold lama |
+| SWING | > 20 | 6 / 10 | 120 saat | Trend besar |
 
-Pilihan: AUTO (default — EA pilih ikut ATR), atau force SCALPING / INTRADAY / SWING dari input.
+Pilihan: AUTO (default), atau force salah satu mod.
 
 ---
 
 ## 2. Risk Management
 
-- **Max Daily Loss:** 5% dari balance harian (default).
-- **Max Open Trades:** 6 posisi serentak (BUY + SELL gabungan).
+- **Max Daily Loss:** 5% dari balance harian
+- **Max Open Trades:** 6 posisi serentak
 - **Lot Sizing (equity-based):**
-  - Base lot: 0.01 pada equity $500
-  - Step: tambah 0.01 lot setiap +$400 equity
-  - Max lot: 0.15
-- **No fixed Take Profit** — semua trade dikawal oleh **3-Phase Trailing Stop**.
+  - Base: 0.01 lot pada equity $500
+  - Step: tambah 0.01 lot setiap +$400
+  - Max: 0.15 lot
+- **NO FIXED TP** — gunakan 3-Phase Trailing Stop
 
 ---
 
-## 3. Logik Smart Trendline (INLINED)
+## 3. Smart Trendline (INLINED)
 
-EA detect swing high/low, kemudian:
+EA cari **absolute swing HIGH + absolute swing LOW** dalam 400 bar lookback (= "previous structure / Wave 1 / Wave A").
 
-- **Bullish trendline (BIRU)** = 3 swing low menaik → cari **BUY sahaja**.
-- **Bearish trendline (MERAH)** = 3 swing high menurun → cari **SELL sahaja**.
-- **Fibo zone 50.0 - 61.8** dilukis automatik dari impulse terakhir:
-  - Buy zone = retracement zone selepas impulse naik
-  - Sell zone = retracement zone selepas impulse turun
-- **Setup invalid** kalau harga break Fib 100.0 (anchor) sebelum entry.
-
-### Confirmation entry (Trendline)
-- BUY: harga retrace masuk zone 50-61.8, rejection, candle close balik atas 61.8 / 50.0.
-- SELL: harga retrace masuk zone 50-61.8, rejection, candle close balik bawah 61.8 / 50.0.
+- **Trendline diagonal** = lukis dari OLDER anchor → NEWER anchor:
+  - Bull impulse (L lama → H baru) = 🔵 BIRU
+  - Bear impulse (H lama → L baru) = 🔴 MERAH
+- **7 Fibo levels** auto-draw: 0.0, 23.6, 38.2, 50.0, 61.8, 100.0, 161.8 + harga di kanan
+- **"Entry Zone Buy"** atau **"Entry Zone Sell"** rectangle 50-61.8
+- **Setup invalid** kalau harga break Fib 100.0
 
 ---
 
-## 4. Logik Smart SMC (INLINED)
+## 4. Smart SMC (INLINED)
 
-EA mengira terus dalam kod:
-
-- **Swing pivot** (SwingLen=5)
-- **Structure direction**: BOS (Break of Structure) atau CHoCH (Change of Character)
-- **Order Block (OB)** Bullish & Bearish dengan filter displacement (ATR x 1.2)
-- **Fair Value Gap (FVG)** 3-bar imbalance
-- **PDH / PDL / Equilibrium** previous-day high / low / midpoint
-
-### Confirmation entry (SMC)
-- **BUY:** struct bullish (BOS naik atau CHoCH bullish) + harga retrace ke Bullish OB / FVG demand → reject / candle close bullish keluar zone.
-- **SELL:** struct bearish (BOS turun atau CHoCH bearish) + harga retrace ke Bearish OB / FVG supply → reject / candle close bearish keluar zone.
+| Element | Description |
+|---------|-------------|
+| **BOS / CHoCH** | Garisan struktur dengan label "BOS" atau "CHoCH" |
+| **Order Block** | Sehingga **4 Bullish OB + 4 Bearish OB** dengan label |
+| **FVG** | Sehingga **4 Bullish FVG + 4 Bearish FVG** |
+| **PDH / PDL** | Previous-day high/low dengan label dan price |
+| **Equilibrium** | 50% antara PDH-PDL |
+| **Wave labels** | Elliott 1, 2, 3, 4, 5, A, B, C (auto-detect) |
 
 ---
 
-## 5. Confluence Score (10 Logik)
+## 5. **3 ENTRY TRIGGERS** (jangan miss apa-apa retest area)
 
-Setiap entry dikira berdasarkan 10 syarat. Min score ditentukan oleh mod aktif (4 / 5 / 6).
+EA fire entry kalau **MANA-MANA** trigger ini aktif **AND** Confluence Score >= MinConf:
+
+### 🎯 Trigger A — Smart Trendline
+- Direction (TL bull/bear) selari dengan setup
+- Harga sentuh Fibo zone 50-61.8 dalam 3 bar terakhir
+- Bullish/bearish PA candle (pin bar atau engulfing)
+- Candle close balik keluar dari zone
+
+### 🎯 Trigger B — Smart SMC
+- SMC structure direction selari (BOS/CHoCH baru)
+- Harga dalam Bullish OB / Bearish OB zone
+- Bullish/bearish PA confirm
+
+### 🎯 Trigger C — Liquidity Sweep + Reversal ⭐ NEW
+- **PDH Sweep:** wick break atas PDH **TAPI** close balik bawah (failed breakout)
+- **PDL Sweep:** wick break bawah PDL tapi close balik atas
+- Confirm CHoCH dalam arah bertentangan
+- Auto draw "**SWEEP**" label kuning + "**Retest SELL/BUY Zone**" box di level
+- Harga retrace ke broken level (±10 pip) + PA confirm = entry
+
+---
+
+## 6. Confluence Score (10 Logik)
 
 | # | Logik | Bull | Bear |
 |---|-------|------|------|
-| 1 | EMA Fast > Medium > Slow | EF>EM>ES | EF<EM<ES |
-| 2 | Harga atas/bawah EMA50 | close > EMA50 | close < EMA50 |
-| 3 | RSI bias | RSI > 50 | RSI < 50 |
-| 4 | Stochastic | %K > %D | %K < %D |
+| 1 | EMA Stack | EF>EM>ES | EF<EM<ES |
+| 2 | EMA50 bias | close > EMA50 | close < EMA50 |
+| 3 | RSI | 35-65 (neutral) | 35-65 |
+| 4 | Stochastic | %K>%D & K<80 | %K<%D & K>20 |
 | 5 | MACD | macd > signal | macd < signal |
-| 6 | Smart Trendline arah | tlDir = +1 | tlDir = -1 |
-| 7 | Fibo zone aktif | tlSetupLong | tlSetupShort |
+| 6 | Smart TL | tlDir = +1 | tlDir = -1 |
+| 7 | Fibo zone hit | inside 50-61.8 | inside 50-61.8 |
 | 8 | SMC struct | bullish | bearish |
-| 9 | OB / FVG dekat harga | bullish OB hit | bearish OB hit |
-| 10 | PDH/PDL/EQ confluence | atas EQ atau dekat PDL | bawah EQ atau dekat PDH |
+| 9 | OB / FVG hit | dalam Bullish OB/FVG | dalam Bearish OB/FVG |
+| 10 | PA candle | pin bull/bull engulf | pin bear/bear engulf |
 
-Confluence 5+ daripada 10 = ENTRY OK (mod INTRADAY).
-
----
-
-## 6. Stop Loss (SL)
-
-EA mencari SL paling konservatif antara:
-
-- **Smart TL**: bawah/atas Fib 100 + buffer
-- **SMC**: bawah Bullish OB low / atas Bearish OB high + buffer
-- **Hard cap**: maksimum 100 pip dari entry
-
-Buffer default: 12 pip. SL minimum: 5 pip (untuk elak SL terlalu rapat).
+Min score: 4 (Scalp), 5 (Intraday), 6 (Swing).
 
 ---
 
-## 7. 3-Phase Trailing Stop (NO FIXED TP)
+## 7. Stop Loss
 
-Ini adalah CORE rule Golden Antelope — gantikan TP tetap.
+| Reference | Buy | Sell |
+|-----------|-----|------|
+| Smart TL | bawah Fib 100 + 12 pip | atas Fib 100 + 12 pip |
+| SMC | bawah Bullish OB low + 12 pip | atas Bearish OB high + 12 pip |
+| Hard cap | max 100 pip | max 100 pip |
+
+---
+
+## 8. 3-Phase Trailing Stop (NO FIXED TP)
+
+**CORE rule** Golden Antelope:
 
 | Phase | Trigger | Action |
 |-------|---------|--------|
-| **Phase 1** | Profit < 70 pip | SL kekal di tempat asal |
-| **Phase 2** | Profit >= **70 pip** | SL pindah ke **Entry + 20 pip** (Break Even + 20) |
+| **Phase 1** | Profit < 70 pip | SL kekal asal |
+| **Phase 2** | Profit >= **70 pip** | SL pindah ke **Entry + 20 pip** (BE+20) |
 | **Phase 3** | Profit >= **100 pip** | Trail SL **40 pip di belakang harga semasa** |
 
-Phase 3 akan terus update setiap tick — SL akan ikut harga selagi harga bergerak ke arah profit. Kalau harga reverse 40 pip, SL hit dan trade tutup dengan profit dikunci.
-
-### Contoh BUY pada 2050.00
-- 2050.00 → 2057.00 (+70 pip): SL = 2050.00 + 2.00 = **2052.00** (locked +20 pip)
-- 2050.00 → 2060.00 (+100 pip): SL = 2060.00 - 4.00 = **2056.00** (locked +60 pip)
-- 2050.00 → 2065.00 (+150 pip): SL = 2065.00 - 4.00 = **2061.00** (locked +110 pip)
+### Contoh BUY @ 2050.00
+- 2050 → 2057 (+70): SL = 2052 (locked +20)
+- 2050 → 2060 (+100): SL = 2056 (locked +60)
+- 2050 → 2065 (+150): SL = 2061 (locked +110)
 
 ---
 
-## 8. Visual / Dashboard
+## 9. Visual / Dashboard
 
-- **Dashboard 9pt uniform** (Arial Bold) di top-left:
-  - Account: Balance / Equity / Margin / Free / Margin Lvl / Drawdown / Total P/L / Daily P/L
-  - Lot: Next Lot / Open Lots / Today Lots
-  - Signal: Confluence (LONG/SHORT) / Min Conf / Trades
-  - Smart TL: arah BULL/BEAR + Fib setup
-  - SMC: struct + last break (BOS/CHoCH)
-- **Wave labels** Elliott: 1, 2, 3, 4, 5, A, B, C (tanpa prefix "W")
-- **Entry & SL line** tebal di chart + label P/L LIVE di hujung kanan
-- **Custom candle color**: BULL biru, BEAR merah (boleh tukar dari input)
-- **Grid disembunyi** untuk chart bersih
+### Top-left (9pt uniform):
+- Mode (SCALPING/INTRADAY/SWING)
+- Account: Balance / Equity / Margin / Free / Drawdown / Total P/L / Daily P/L
+- Lot: Next Lot / Open Lots / Today Lots
+- Signal: Confluence (LONG/SHORT) / Min Conf / Trades
+- Smart TL: arah BULL/BEAR + Fib setup
+- SMC: struct + last break (BOS/CHoCH)
+- **Sweep status:** PDH/PDL SWEPT + retest ARMED
+
+### Bottom-left (NEW):
+- Server Time
+- **Next Candle countdown** mm:ss (warna berubah)
+- Spread (pip)
+- ATR(14) (pip)
+- Session (ASIA/LONDON/NY/LATE NY)
+
+### Chart elements:
+- 🔵🔴 Diagonal trendline (BULL=biru, BEAR=merah)
+- 7 Fibo levels berlabel
+- Entry Zone box + label
+- 4 Bullish OB + 4 Bearish OB berlabel
+- 4 Bullish FVG + 4 Bearish FVG
+- BOS / CHoCH label
+- PDH / PDL / Equilibrium
+- **🟡 SWEEP** label + Retest Zone box
+- **Wave labels:** 1, 2, 3, 4, 5, A, B, C (auto-detect)
+- Entry/SL line + live P/L di kanan
 
 ---
 
-## 9. Quick-Start Setup
+## 10. Quick-Start Setup
 
-1. Letak `Golden_Antelope.mq5` dalam `MQL5/Experts/`.
-2. Compile dalam MetaEditor (F7). **Tiada dependency external** — fail tunggal.
-3. Buka chart **XAUUSD M5**.
-4. Drag EA ke chart, allow algo trading, klik OK.
-5. Default mode = **AUTO**. Biarkan EA pilih SCALPING / INTRADAY / SWING ikut ATR.
-6. Pantau dashboard — entry hanya berlaku bila Confluence >= Min.
+1. Copy `Golden_Antelope.mq5` ke `MQL5/Experts/`
+2. Compile (F7) — tiada dependency external
+3. Buka chart **XAUUSD M5**
+4. Drag EA ke chart → Allow algo trading → OK
+5. Default mode = AUTO
+6. Pantau dashboard — entry hanya bila:
+   - Trigger A/B/C aktif **AND**
+   - Confluence >= MinConf
 
 ---
 
-## 10. Setting Yang Disyorkan
+## 11. Setting Disyorkan
 
 | Input | Default | Catatan |
 |-------|---------|---------|
-| HybridMode | AUTO | Biar EA pilih sendiri |
-| MaxDailyLossPct | 5.0 | Stop trade hari itu kalau hit |
+| HybridMode | AUTO | Biar EA pilih |
+| MaxDailyLossPct | 5.0 | Auto stop |
 | MaxOpenTrades | 6 | Hadkan exposure |
-| Phase2_TriggerPips | 70 | Jangan tukar — ini SOP |
-| Phase2_SL_OffsetPips | 20 | BE + 20 pip |
+| Phase2_TriggerPips | 70 | **Jangan ubah — SOP** |
+| Phase2_SL_OffsetPips | 20 | BE+20 |
 | Phase3_TriggerPips | 100 | Trigger trailing |
 | Phase3_TrailStepPips | 40 | Step trailing |
 | MaxSL_Pips | 100 | Hard cap |
-| MinConfluence | 5 | Override mod (set 0 utk biar AUTO) |
-| LotMax | 0.15 | Sesuaikan ikut equity |
+| UseStrictSopEntry | true | Wajib SOP-style trigger |
+| UseSweepReversal | true | Aktifkan retest entries |
+| Sweep_RetestPips | 10 | Toleransi retest |
+| Sweep_ValidBars | 50 | Sweep aktif berapa lama |
+| SMC_OB_MaxBoxes | 4 | Bilangan OB dilukis |
+| SMC_FVG_MaxBoxes | 4 | Bilangan FVG dilukis |
+| TL_Lookback | 400 | Window cari major H/L |
+| ShowWaveLabels | true | Tunjuk 1,2,3,4,5,A,B,C |
+| LotMax | 0.15 | Cap lot |
 
 ---
 
-## 11. Disclaimer
+## 12. Disclaimer
 
-EA ini adalah tool bantuan analisis. Trading XAUUSD adalah berisiko tinggi. Gunakan akaun demo dahulu sekurang-kurangnya 2 minggu sebelum live. Patuhi risk management — jangan ubah Phase 2/3 trailing kerana ia adalah core SOP.
+EA ini tool bantuan analisis. Trading XAUUSD berisiko tinggi. Demo minimum 2 minggu sebelum live. **JANGAN ubah Phase 2/3 trailing rule** — itu core SOP yang membezakan profit konsisten.
 
 ---
 
-*Generated for Golden Antelope EA v1.0 — XAUUSD M5*
+*Generated for Golden Antelope EA v1.1 — XAUUSD M5*

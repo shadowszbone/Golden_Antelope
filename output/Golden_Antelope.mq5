@@ -90,6 +90,9 @@ input color    SMC_CHoCH_BearColor = C'255,60,60';
 input int      SMC_StructWidth   = 2;
 input bool     ShowSMC_BOS       = true;
 input bool     ShowSMC_CHoCH     = true;
+input bool     ShowWaveLabels    = true;
+input int      WaveLabelOffset   = 8;            // pip offset above/below swing
+input int      WaveLabelFontSize = 12;
 input int      SMC_StructLabelSize = 9;
 input int      SMC_BoxLabelSize    = 9;
 input color    TL_FibMajorColor    = C'238,217,170';
@@ -585,6 +588,10 @@ void DetectSmartSMC(double atrVal)
    // Draw BOS / CHoCH structure lines
    DrawSMC_Structure(shP, shT, shI, ArraySize(shP), slP, slT, slI, ArraySize(slP));
 
+   // Draw Elliott Wave labels (1,2,3,4,5,A,B,C)
+   if(ShowWaveLabels)
+      DrawWaveLabels(shP, shT, shI, ArraySize(shP), slP, slT, slI, ArraySize(slP));
+
    // Determine last BOS/CHoCH
    if(ArraySize(shP) >= 2 && ArraySize(slP) >= 2)
    {
@@ -905,6 +912,70 @@ void DrawSMC_Structure(double &shP[], datetime &shT[], int &shI[], int nH,
             GA_Text(nm+"_T", slT[i], slP[i+1], lbl, clr, SMC_StructLabelSize, ANCHOR_LEFT_UPPER, "Arial Bold");
          }
       }
+   }
+}
+
+//============================================================
+//  ELLIOTT WAVE LABELS — 1, 2, 3, 4, 5, A, B, C
+//  Combine swing highs + lows, sort by recency, label last 8
+//  in chronological order (oldest of these 8 = "1")
+//============================================================
+void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
+                    double &slP[], datetime &slT[], int &slI[], int nL)
+{
+   GA_DeletePrefix(PRE+"WAVE_");
+   int total = nH + nL;
+   if(total < 2) return;
+
+   // Combine into single array, sorted by index ascending (smaller idx = newer in series)
+   double  cP[];   datetime cT[];   int cI[];   int cDir[];   // dir: +1=high, -1=low
+   ArrayResize(cP, total); ArrayResize(cT, total);
+   ArrayResize(cI, total); ArrayResize(cDir, total);
+   int n = 0;
+   for(int i=0; i<nH; i++) { cP[n]=shP[i]; cT[n]=shT[i]; cI[n]=shI[i]; cDir[n]=+1; n++; }
+   for(int i=0; i<nL; i++) { cP[n]=slP[i]; cT[n]=slT[i]; cI[n]=slI[i]; cDir[n]=-1; n++; }
+
+   // Sort by index ascending (newest first)
+   for(int a=0; a<n-1; a++)
+      for(int b=a+1; b<n; b++)
+         if(cI[b] < cI[a])
+         {
+            double td=cP[a]; cP[a]=cP[b]; cP[b]=td;
+            datetime tt=cT[a]; cT[a]=cT[b]; cT[b]=tt;
+            int ti=cI[a]; cI[a]=cI[b]; cI[b]=ti;
+            int dd=cDir[a]; cDir[a]=cDir[b]; cDir[b]=dd;
+         }
+
+   // Take last 8 (most recent 8 = first 8 in our newest-first sorted array)
+   int take = MathMin(8, n);
+
+   // We want to label CHRONOLOGICALLY (oldest of these 8 = "1")
+   // newest-first means index 0 = newest, index take-1 = oldest of the 8
+   // Reverse for chronological iteration
+   string labels[8] = {"1","2","3","4","5","A","B","C"};
+
+   // Filter alternating direction (skip same-direction consecutive pivots)
+   double  fP[]; datetime fT[]; int fDir[];
+   ArrayResize(fP, take); ArrayResize(fT, take); ArrayResize(fDir, take);
+   int m = 0;
+   int lastDir = 0;
+   for(int k = take-1; k >= 0; k--)   // chronological (oldest first)
+   {
+      if(cDir[k] == lastDir) continue;  // skip same-direction successive
+      fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k];
+      lastDir = cDir[k];
+      m++;
+   }
+   if(m > 8) m = 8;
+
+   for(int i=0; i<m; i++)
+   {
+      string lbl = labels[i];
+      color clr  = (fDir[i]==+1) ? clrYellow : clrAqua;
+      double off = PipsToPrice(WaveLabelOffset) * (fDir[i]==+1 ? 1 : -1);
+      ENUM_ANCHOR_POINT ach = (fDir[i]==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
+      GA_Text(PRE+"WAVE_"+IntegerToString(i), fT[i], fP[i] + off,
+              lbl, clr, WaveLabelFontSize, ach, "Arial Bold");
    }
 }
 
