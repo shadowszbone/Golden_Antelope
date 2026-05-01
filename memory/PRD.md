@@ -1,55 +1,77 @@
-# Golden Antelier EA — PRD
+# Golden Antelope EA — Product Requirements
 
-## Original Problem Statement
-Review existing MQL5 EA `GoldWaveStructure_EA.mq5` and:
-- Add Stochastic, Bollinger Bands, MACD, Trendline, Supply & Demand to entry logic (background)
-- Confluence: must satisfy more than half of total logics for entry
-- Dashboard: show current confluence; RED if < half, GREEN if ≥ half
-- Remove "candle bull merah / bear biru" section from dashboard
-- Rename file & references to "Golden Antelier"
-- Pip definition: 1 pip = 0.1 (e.g., 4210.50 - 4200.05 = 10.45 = 104.5 pips)
-- High frequency trading
-- Compile clean (no errors)
-- Produce EA SOP and Manual Trade SOP in separate files
-- Add Arrow signal + Alert (popup + sound)
+## Original problem statement
+User minta overhaul EA MT5 (asalnya GoldWaveStructure → Golden Antelier V2) jadi **Golden Antelope v1.0** dengan keperluan:
+1. Buang Bollinger Bands, Adaptive Trend Lines, SMC Analytics MT5 — guna Smart SMC.mq5 + Smart Trendline.mq5 sebagai sumber.
+2. Logik kedua indicator mesti **INLINE** dalam EA (tiada `iCustom`, tiada `#resource`).
+3. **No fixed TP** — guna 3-Phase Trailing:
+   - +70 pip → SL = Entry + 20 pip (BE+20)
+   - +100 pip → trail SL 40 pip di belakang harga semasa
+4. Hybrid mode: Scalping / Intraday / Swing (AUTO via ATR).
+5. Visual: dashboard 9pt, wave label 1,2,3,A,B,C, garisan Entry/SL + label P/L live di kanan.
+6. SOP baru (EA + Manual) dengan nama Golden Antelope.
 
-## User Choices
-- Min confluence = 5/9 (default, adjustable input)
-- 1 pip = 0.1 price units (XAUUSD)
-- Alert = popup + sound
-- SOP format = .md + .pdf
-- Trendline & SnD = auto-detect; used for both confluence logic and entry zone
+User language: **Malay/Indonesian**.
 
-## Implementation Summary
-- File renamed: `Golden_Antelier_EA.mq5` (1244 lines)
-- 9 confluence logics: EMA, S/R, PA, RSI, Stochastic, Bollinger, MACD, Trendline, SnD
-- Pip helper `PipSize() = 10 * _Point` for XAUUSD 2-digit (= 0.1)
-- All input params converted from `*_Points` to `*_Pips`
-- Dashboard: `Confluence X/9` with green/red coloring + `[ENTRY OK]` / `[NO ENTRY]` tag
-- Auto Trendline drawn on chart (lime/tomato)
-- Auto SnD zones drawn as filled rectangles (sea green / fire brick)
-- Arrow signals on entry (BUY ▲ lime / SELL ▼ red)
-- Alert via `Alert()` popup + `PlaySound("alert.wav")`
-- Removed candle bull/bear color customization & dashboard section
-- Asian session enabled by default for higher trade frequency
-- 8 USD news events placeholder (Feb–Mar 2026)
+---
 
-## Deliverables (in /app/output/)
-1. `Golden_Antelier_EA.mq5` — main EA file
-2. `Golden_Antelier_EA_SOP.md` + `.pdf` — EA Standard Operating Procedure
-3. `Manual_Trade_SOP.md` + `.pdf` — Manual trader playbook (same 9-logic system)
+## Architecture
+- Single MQL5 EA file: `/app/output/Golden_Antelope.mq5` (1196 baris, 49KB).
+- Indicator logic ported langsung ke dalam EA — tiada dependency luar.
+- PDF generator: `/app/output/build_pdf.py` (Markdown → PDF via fpdf2).
 
-## Backlog / Future
-- P1: integrate live news API (instead of hardcoded `LoadNews()`)
-- P1: add SendNotification() to FireAlert for mobile push
-- P2: multi-symbol support (currently XAUUSD only)
-- P2: backtesting parameter optimization preset
+---
 
-## Status
-- [x] v6.0 / V2: Renamed everything to "Golden Antelier V2"
-- [x] v6.0: Adaptive Trend Lines replaces Smart Auto Trendline (logic #10)
-- [x] v6.0: Both indicators EMBEDDED via `#resource` (no separate install after compile)
-- [x] v6.0: Candle colors — BULL=DodgerBlue, BEAR=Red via ApplyChartStyle
-- [x] v5.0 features kekal: 11-logic, frequent mode, bold dashboard, outline panel, Setup Type
-- [ ] User compile in MetaEditor F7 WITH indicator files in MQL5/Indicators/ (one-time)
-- [ ] After compile: EA .ex5 standalone (no need to keep indicator files)
+## What's been implemented (1 May 2026)
+
+### EA — Golden_Antelope.mq5
+- ✅ Smart Trendline INLINE: swing pivot detection, 3-swing trend confirm, Fib 50-61.8 zone draw, Fib 100 invalidation.
+- ✅ Smart SMC INLINE: BOS/CHoCH detection, OB (with ATR displacement filter), FVG 3-bar, PDH/PDL/Equilibrium.
+- ✅ Hybrid mode: AUTO/SCALPING/INTRADAY/SWING — auto-pick via ATR (8/20 pip thresholds).
+- ✅ 3-Phase Trailing (no fixed TP): Phase 2 @ 70pip → BE+20, Phase 3 @ 100pip → 40pip step trail.
+- ✅ 10-logic Confluence scoring (EMA stack, EMA50 bias, RSI, Stoch, MACD, TL dir, Fib zone, SMC struct, OB/FVG hit, PDH/PDL/EQ).
+- ✅ Equity-based lot: base 0.01 @ $500, +0.01 per +$400, max 0.15.
+- ✅ Risk: Daily loss 5%, max 6 open trades, hard SL cap 100 pip + 12 pip buffer.
+- ✅ Dashboard: 9pt Arial Bold uniform, panel outline, account/lot/signal/TL/SMC sections.
+- ✅ Wave labels 1,2,3,4,5,A,B,C (no "W" prefix).
+- ✅ Entry & SL lines (thick, dashed SL) + live P/L label anchored right.
+- ✅ Custom candle colors (BULL=DodgerBlue, BEAR=Red), grid hidden.
+
+### SOPs
+- ✅ `/app/output/Golden_Antelope_SOP.md` + `.pdf` — EA SOP (11 sections).
+- ✅ `/app/output/Golden_Antelope_Manual_SOP.md` + `.pdf` — Manual trading SOP (11 sections, pre-trade checklist, daily routine).
+
+### Cleanup
+- ✅ Legacy `Golden_Antelier_V2.*` files removed.
+
+---
+
+## File audit
+- Braces balanced: 128/128
+- Parens balanced: 842/842
+- Functions defined: 34
+- No `iCustom` / `#resource` / Bollinger / Adaptive TL legacy traces.
+- Only mention of "no iCustom/resource" is in header comment.
+
+---
+
+## Final deliverables (in /app/output/)
+- `Golden_Antelope.mq5`
+- `Golden_Antelope_SOP.md` + `.pdf`
+- `Golden_Antelope_Manual_SOP.md` + `.pdf`
+- `build_pdf.py` (utility)
+
+---
+
+## Known limitations
+- Sandbox tiada MQL5 compiler — user perlu compile sendiri di MetaEditor (F7).
+- Audit dilakukan secara statik (brace/paren count, regex grep) — bukan compile-time.
+
+---
+
+## Backlog / Next ideas (P2/P3)
+- Backtest report template (Strategy Tester results CSV → PDF).
+- Telegram alert integration (replace popup Alert with bot message).
+- Multi-symbol support (sekarang fokus XAUUSD M5 sahaja).
+- Optimizer-friendly input grouping for Strategy Tester.
+- Trade journal export (auto-CSV log of every entry/exit).
