@@ -91,8 +91,11 @@ input int      SMC_StructWidth   = 2;
 input bool     ShowSMC_BOS       = true;
 input bool     ShowSMC_CHoCH     = true;
 input bool     ShowWaveLabels    = true;
-input int      WaveLabelOffset   = 8;            // pip offset above/below swing
+input bool     ShowWaveLine      = true;            // NEW: zigzag connecting wave pivots
+input int      WaveLabelOffset   = 8;               // pip offset above/below swing
 input int      WaveLabelFontSize = 12;
+input int      WaveLineWidth     = 2;
+input color    WaveLineColor     = C'255,200,0';    // amber
 input int      SMC_StructLabelSize = 9;
 input int      SMC_BoxLabelSize    = 9;
 input color    TL_FibMajorColor    = C'238,217,170';
@@ -932,9 +935,9 @@ void DrawSMC_Structure(double &shP[], datetime &shT[], int &shI[], int nH,
 }
 
 //============================================================
-//  ELLIOTT WAVE LABELS — 1, 2, 3, 4, 5, A, B, C
+//  ELLIOTT WAVE LABELS + WAVE LINE
 //  Combine swing highs + lows, sort by recency, label last 8
-//  in chronological order (oldest of these 8 = "1")
+//  in chronological order (oldest = "1") + draw zigzag line
 //============================================================
 void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
                     double &slP[], datetime &slT[], int &slI[], int nL)
@@ -951,7 +954,7 @@ void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
    for(int i=0; i<nH; i++) { cP[n]=shP[i]; cT[n]=shT[i]; cI[n]=shI[i]; cDir[n]=+1; n++; }
    for(int i=0; i<nL; i++) { cP[n]=slP[i]; cT[n]=slT[i]; cI[n]=slI[i]; cDir[n]=-1; n++; }
 
-   // Sort by index ascending (newest first)
+   // Sort by index ascending (newest first since arrays are series)
    for(int a=0; a<n-1; a++)
       for(int b=a+1; b<n; b++)
          if(cI[b] < cI[a])
@@ -962,36 +965,57 @@ void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
             int dd=cDir[a]; cDir[a]=cDir[b]; cDir[b]=dd;
          }
 
-   // Take last 8 (most recent 8 = first 8 in our newest-first sorted array)
-   int take = MathMin(8, n);
+   // Take a wider window (up to 24) to ensure we get 8 ALTERNATING after filter
+   int take = MathMin(24, n);
 
-   // We want to label CHRONOLOGICALLY (oldest of these 8 = "1")
-   // newest-first means index 0 = newest, index take-1 = oldest of the 8
-   // Reverse for chronological iteration
-   string labels[8] = {"1","2","3","4","5","A","B","C"};
-
-   // Filter alternating direction (skip same-direction consecutive pivots)
+   // Filter to alternating direction (chronological — oldest first)
+   // For consecutive same-direction swings, keep the more EXTREME one (higher H, lower L)
    double  fP[]; datetime fT[]; int fDir[];
    ArrayResize(fP, take); ArrayResize(fT, take); ArrayResize(fDir, take);
    int m = 0;
-   int lastDir = 0;
-   for(int k = take-1; k >= 0; k--)   // chronological (oldest first)
+   for(int k = take-1; k >= 0; k--)   // chronological: oldest → newest
    {
-      if(cDir[k] == lastDir) continue;  // skip same-direction successive
-      fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k];
-      lastDir = cDir[k];
-      m++;
+      if(m == 0)
+      {
+         fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k]; m++;
+         continue;
+      }
+      if(cDir[k] == fDir[m-1])
+      {
+         // Same direction: replace previous if this one is more extreme
+         bool replace = (cDir[k] == +1) ? (cP[k] > fP[m-1]) : (cP[k] < fP[m-1]);
+         if(replace) { fP[m-1]=cP[k]; fT[m-1]=cT[k]; }
+      }
+      else
+      {
+         fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k]; m++;
+      }
    }
-   if(m > 8) m = 8;
 
-   for(int i=0; i<m; i++)
+   // Take last 8 (most recent end of chronological list)
+   int startIdx = MathMax(0, m - 8);
+   int count = m - startIdx;
+
+   string labels[8] = {"1","2","3","4","5","A","B","C"};
+
+   for(int i=0; i<count; i++)
    {
+      int j = startIdx + i;
       string lbl = labels[i];
-      color clr  = (fDir[i]==+1) ? clrYellow : clrAqua;
-      double off = PipsToPrice(WaveLabelOffset) * (fDir[i]==+1 ? 1 : -1);
-      ENUM_ANCHOR_POINT ach = (fDir[i]==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
-      GA_Text(PRE+"WAVE_"+IntegerToString(i), fT[i], fP[i] + off,
+      color clr  = (fDir[j]==+1) ? clrYellow : clrAqua;
+      double off = PipsToPrice(WaveLabelOffset) * (fDir[j]==+1 ? 1 : -1);
+      ENUM_ANCHOR_POINT ach = (fDir[j]==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
+      GA_Text(PRE+"WAVE_LBL_"+IntegerToString(i), fT[j], fP[j] + off,
               lbl, clr, WaveLabelFontSize, ach, "Arial Bold");
+
+      // Draw zigzag line segment from previous wave pivot to this one
+      if(ShowWaveLine && i > 0)
+      {
+         int p = startIdx + i - 1;
+         GA_Trend(PRE+"WAVE_LN_"+IntegerToString(i),
+                  fT[p], fP[p], fT[j], fP[j],
+                  WaveLineColor, WaveLineWidth, STYLE_SOLID, false, false);
+      }
    }
 }
 

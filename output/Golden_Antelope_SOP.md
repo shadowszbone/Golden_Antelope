@@ -58,7 +58,7 @@ EA cari **absolute swing HIGH + absolute swing LOW** dalam 400 bar lookback (= "
 | **FVG** | Sehingga **4 Bullish FVG + 4 Bearish FVG** |
 | **PDH / PDL** | Previous-day high/low dengan label dan price |
 | **Equilibrium** | 50% antara PDH-PDL |
-| **Wave labels** | Elliott 1, 2, 3, 4, 5, A, B, C (auto-detect) |
+| **Wave labels** | Elliott 1, 2, 3, 4, 5, A, B, C + zigzag wave line connecting pivots |
 
 ---
 
@@ -159,7 +159,7 @@ Min score: 4 (Scalp), 5 (Intraday), 6 (Swing).
 - BOS / CHoCH label
 - PDH / PDL / Equilibrium
 - **🟡 SWEEP** label + Retest Zone box
-- **Wave labels:** 1, 2, 3, 4, 5, A, B, C (auto-detect)
+- **Wave labels:** 1, 2, 3, 4, 5, A, B, C + **zigzag amber line** connecting pivots
 - Entry/SL line + live P/L di kanan
 
 ---
@@ -197,6 +197,7 @@ Min score: 4 (Scalp), 5 (Intraday), 6 (Swing).
 | SMC_FVG_MaxBoxes | 4 | Bilangan FVG dilukis |
 | TL_Lookback | 400 | Window cari major H/L |
 | ShowWaveLabels | true | Tunjuk 1,2,3,4,5,A,B,C |
+| ShowWaveLine | true | Zigzag amber connecting wave pivots |
 | LotMax | 0.15 | Cap lot |
 | **UseTradeJournal** | **true** | **Auto rekod CSV setiap trade** |
 | **JournalFileName** | **Golden_Antelope_Journal.csv** | **Stored di MQL5/Files/Common** |
