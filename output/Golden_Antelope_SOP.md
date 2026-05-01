@@ -36,16 +36,29 @@ Pilihan: AUTO (default), atau force salah satu mod.
 
 ---
 
-## 3. Smart Trendline (INLINED)
+## 3. Smart Trendline (INLINED) + Elliott Wave Anchor
 
-EA cari **absolute swing HIGH + absolute swing LOW** dalam 400 bar lookback (= "previous structure / Wave 1 / Wave A").
+EA cari **Elliott Wave count yang sah** dahulu (3 mandatory rules):
+1. **Wave 2** must NOT retrace 100% of Wave 1
+2. **Wave 3** must NOT be shortest among W1, W3, W5
+3. **Wave 4** must NOT overlap Wave 1 territory
 
-- **Trendline diagonal** = lukis dari OLDER anchor → NEWER anchor:
-  - Bull impulse (L lama → H baru) = 🔵 BIRU
-  - Bear impulse (H lama → L baru) = 🔴 MERAH
-- **7 Fibo levels** auto-draw: 0.0, 23.6, 38.2, 50.0, 61.8, 100.0, 161.8 + harga di kanan
-- **"Entry Zone Buy"** atau **"Entry Zone Sell"** rectangle 50-61.8
-- **Setup invalid** kalau harga break Fib 100.0
+ABC corrective: A break W5, B retrace, C extend beyond A.
+
+**Fib anchored to PREVIOUS wave (Wave 3 — biggest impulse leg):**
+- Bila harga retrace dari Wave 5 (Wave A correction), Fib pada W3 swing
+- Bila harga retrace dari Wave 3 (Wave 4), Fib pada W3 swing
+- Bila harga retrace dari Wave 1 (Wave 2), Fib pada W1 swing
+
+Kalau Elliott pattern tak detected, fallback ke absolute swing H/L 400 bar.
+
+**Trendline diagonal** = OLDER anchor → NEWER anchor (Wave 3 start → Wave 3 end):
+- Bull = 🔵 BIRU
+- Bear = 🔴 MERAH
+
+**7 Fibo levels** auto-draw: 0.0, 23.6, 38.2, 50.0, 61.8, 100.0, 161.8 + label harga.
+**Entry Zone** rectangle 50-61.8.
+**Setup invalid** kalau harga break Fib 100.0.
 
 ---
 
@@ -58,7 +71,7 @@ EA cari **absolute swing HIGH + absolute swing LOW** dalam 400 bar lookback (= "
 | **FVG** | Sehingga **4 Bullish FVG + 4 Bearish FVG** |
 | **PDH / PDL** | Previous-day high/low dengan label dan price |
 | **Equilibrium** | 50% antara PDH-PDL |
-| **Wave labels** | Elliott 1, 2, 3, 4, 5, A, B, C + zigzag wave line connecting pivots |
+| **Wave labels** | Pure Elliott Wave: 1, 2, 3, 4, 5 + A, B, C dengan validasi (W2<100% W1, W3 not shortest, W4 no overlap W1) + zigzag wave line. Sehingga 2 cycle complete. |
 
 ---
 

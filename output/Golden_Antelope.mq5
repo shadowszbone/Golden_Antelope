@@ -70,7 +70,7 @@ input color    TL_ZoneSellColor  = C'180,30,30';
 
 input group "=== SMART SMC (inlined) ==="
 input int      SMC_SwingLen      = 3;            // swing detection (smaller = more sensitive)
-input int      SMC_StructLookback= 250;          // bars to scan for structure (was 80)
+input int      SMC_StructLookback= 500;          // bars to scan for structure (need ~2 cycles)
 input int      SMC_OB_Pivot      = 3;            // OB swing pivot length (was 4)
 input int      SMC_OB_Confirm    = 5;
 input double   SMC_OB_DispATR    = 0.6;          // Displacement = ATR * this (loosened)
@@ -222,7 +222,11 @@ double   lastATR = 0;
 double   lastSpreadPips = 0;
 string   lastTriggerFired = "---";   // TL_FIBO / SMC_OB / SWEEP
 
-// Trade Journal state
+// Elliott Wave state (pure rules)
+double   ewLastImpStart = 0, ewLastImpEnd = 0;      // most recently completed impulse leg anchors
+datetime ewLastImpStartT = 0, ewLastImpEndT = 0;
+int      ewLastImpDir = 0;                          // +1 = up impulse, -1 = down impulse
+bool     ewHasValidCount = false;
 ulong    jTicket[];
 datetime jEntryTime[];
 double   jEntryPrice[];
@@ -369,7 +373,49 @@ void DetectSmartTrendline()
    if(CopyLow (_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, l) < lookback) return;
    if(CopyTime(_Symbol, PERIOD_M5, 0, lookback + TL_SwingLength + 2, t) < lookback) return;
 
-   // Find ABSOLUTE swing high and ABSOLUTE swing low within lookback (with swing confirmation)
+   // PRIORITY 1: If Elliott Wave gave us an anchor (= Wave 3 or last impulse leg), use IT
+   if(ewHasValidCount && ewLastImpStart > 0 && ewLastImpEnd > 0
+      && MathAbs(ewLastImpStart - ewLastImpEnd) >= TL_MinRangePts * _Point)
+   {
+      double range = MathAbs(ewLastImpEnd - ewLastImpStart);
+      tlDir = ewLastImpDir;
+      if(ewLastImpDir == +1)
+      {
+         tlAnchorHi  = ewLastImpEnd;   tlAnchorHiT = ewLastImpEndT;
+         tlAnchorLo  = ewLastImpStart; tlAnchorLoT = ewLastImpStartT;
+         tlBullPair  = true;
+         tlBullOldT  = ewLastImpStartT; tlBullOldP = ewLastImpStart;
+         tlBullNewT  = ewLastImpEndT;   tlBullNewP = ewLastImpEnd;
+         tlFib100 = ewLastImpStart;
+         tlFib50  = ewLastImpEnd - range * 0.500;
+         tlFib618 = ewLastImpEnd - range * 0.618;
+         tlSetupLong = true;
+      }
+      else
+      {
+         tlAnchorHi  = ewLastImpStart; tlAnchorHiT = ewLastImpStartT;
+         tlAnchorLo  = ewLastImpEnd;   tlAnchorLoT = ewLastImpEndT;
+         tlBearPair  = true;
+         tlBearOldT  = ewLastImpStartT; tlBearOldP = ewLastImpStart;
+         tlBearNewT  = ewLastImpEndT;   tlBearNewP = ewLastImpEnd;
+         tlFib100 = ewLastImpStart;
+         tlFib50  = ewLastImpEnd + range * 0.500;
+         tlFib618 = ewLastImpEnd + range * 0.618;
+         tlSetupLong = false;
+      }
+      // Setup active = price touched zone within last N bars
+      double tol = TL_TolerancePts * _Point;
+      double zTop = MathMax(tlFib50, tlFib618);
+      double zBot = MathMin(tlFib50, tlFib618);
+      for(int i = 0; i <= TL_SetupTouchBars && i < lookback; i++)
+         if(h[i] >= zBot - tol && l[i] <= zTop + tol)
+         { tlSetupActive = true; tlTouchBarsAgo = i; break; }
+
+      if(ShowSmartTL) DrawSmartTL();
+      return;
+   }
+
+   // FALLBACK: absolute swing H/L (when Elliott pattern not detected)
    int iH = -1, iL = -1;
    double bestH = -1e18, bestL = 1e18;
    for(int i = TL_SwingLength; i < lookback - TL_SwingLength; i++)
@@ -385,57 +431,37 @@ void DetectSmartTrendline()
       if(isL && l[i] < bestL) { bestL = l[i]; iL = i; }
    }
    if(iH < 0 || iL < 0) return;
-
-   // Range gate
    double range = bestH - bestL;
    if(range < TL_MinRangePts * _Point) return;
 
    tlAnchorHi = bestH; tlAnchorHiT = t[iH];
    tlAnchorLo = bestL; tlAnchorLoT = t[iL];
-
-   // Impulse direction (in series mode: smaller index = newer)
-   int impDir = (iH < iL) ? +1 : -1;   // +1 = up impulse (L old → H new); -1 = down impulse
-   tlDir = impDir;                      // entry zone follows impulse for continuation
-
-   // Setup diagonal trendline pivots
+   int impDir = (iH < iL) ? +1 : -1;
+   tlDir = impDir;
    if(impDir == +1)
    {
       tlBullPair = true;
       tlBullOldT = t[iL]; tlBullOldP = bestL;
       tlBullNewT = t[iH]; tlBullNewP = bestH;
-   }
-   else
-   {
-      tlBearPair = true;
-      tlBearOldT = t[iH]; tlBearOldP = bestH;
-      tlBearNewT = t[iL]; tlBearNewP = bestL;
-   }
-
-   // Fib levels (orientation matches retracement direction)
-   if(impDir == +1)
-   {
-      // UP impulse → expect retrace DOWN → BUY zone (50-61.8 below high)
       tlFib100 = bestL;
       tlFib50  = bestH - range * 0.500;
       tlFib618 = bestH - range * 0.618;
    }
    else
    {
-      // DOWN impulse → expect retrace UP → SELL zone (50-61.8 above low)
+      tlBearPair = true;
+      tlBearOldT = t[iH]; tlBearOldP = bestH;
+      tlBearNewT = t[iL]; tlBearNewP = bestL;
       tlFib100 = bestH;
       tlFib50  = bestL + range * 0.500;
       tlFib618 = bestL + range * 0.618;
    }
-
-   // Setup active = price has touched zone in last N bars
    double tol = TL_TolerancePts * _Point;
    double zTop = MathMax(tlFib50, tlFib618);
    double zBot = MathMin(tlFib50, tlFib618);
    for(int i = 0; i <= TL_SetupTouchBars && i < lookback; i++)
-   {
       if(h[i] >= zBot - tol && l[i] <= zTop + tol)
       { tlSetupActive = true; tlTouchBarsAgo = i; break; }
-   }
    tlSetupLong = (impDir == +1);
 
    if(ShowSmartTL) DrawSmartTL();
@@ -935,26 +961,113 @@ void DrawSMC_Structure(double &shP[], datetime &shT[], int &shI[], int nH,
 }
 
 //============================================================
-//  ELLIOTT WAVE LABELS + WAVE LINE
-//  Combine swing highs + lows, sort by recency, label last 8
-//  in chronological order (oldest = "1") + draw zigzag line
+//  ELLIOTT WAVE DETECTOR — pure rules
+//
+//  Mandatory:
+//    1) Wave 2 < 100% retrace of Wave 1
+//    2) Wave 3 NOT shortest among W1, W3, W5
+//    3) Wave 4 must NOT overlap Wave 1 territory
+//
+//  Output:
+//    - Up to 2 completed 8-wave cycles labelled (1..5,A,B,C)
+//    - Wave Line zigzag through all labelled pivots
+//    - ewLastImpStart / End / Dir / T = anchors for Fib drawing
+//      (= the just-completed wave that current price retracing)
 //============================================================
+
+// helper: validate 5-wave impulse sequence (5 pivots with alternating direction)
+bool EW_ValidImpulse(double &p[], int &dir[], int s)
+{
+   // s..s+4 = the 5 pivots forming W1..W5
+   // alternating direction enforced
+   int d0 = dir[s];
+   for(int k=1;k<5;k++) if(dir[s+k] != ((k%2==0) ? d0 : -d0)) return false;
+
+   double w1Start = p[s];   // start of W1 (before W1)... actually we need 6 points (start + 5 ends)
+   // We'll treat: index s = end-of-W0 (= start of W1)
+   //             s+1 = end of W1
+   //             s+2 = end of W2
+   //             s+3 = end of W3
+   //             s+4 = end of W4
+   //             s+5 = end of W5
+   if(s+5 >= ArraySize(p)) return false;
+
+   double W1s=p[s],   W1e=p[s+1];
+   double W2e=p[s+2], W3e=p[s+3], W4e=p[s+4], W5e=p[s+5];
+
+   double W1len = MathAbs(W1e - W1s);
+   double W3len = MathAbs(W3e - W2e);
+   double W5len = MathAbs(W5e - W4e);
+
+   if(d0 == +1)
+   {
+      // Up impulse: highs higher, lows higher
+      // Rule 1: W2 not retrace 100% of W1 → W2e > W1s
+      if(W2e <= W1s) return false;
+      // Rule 3: W4 not overlap W1 territory → W4e > W1e
+      if(W4e <= W1e) return false;
+      // Rule 2: W3 not shortest
+      if(W3len < W1len && W3len < W5len) return false;
+      // W3 must close above W1 high (true impulse continuation)
+      if(W3e <= W1e) return false;
+      // W5 must close above W3 high (or near; allow equal for truncated 5th)
+      if(W5e <= W3e * 0.999) return false;
+   }
+   else
+   {
+      if(W2e >= W1s) return false;
+      if(W4e >= W1e) return false;
+      if(W3len < W1len && W3len < W5len) return false;
+      if(W3e >= W1e) return false;
+      if(W5e >= W3e * 1.001) return false;
+   }
+   return true;
+}
+
+// helper: validate ABC corrective (3 pivots after impulse end)
+bool EW_ValidCorrection(double &p[], int &dir[], int s, int impDir)
+{
+   // s = index of impulse end (=W5e). s+1=A, s+2=B, s+3=C
+   if(s+3 >= ArraySize(p)) return false;
+   if(dir[s+1] != -impDir) return false;
+   if(dir[s+2] != +impDir) return false;
+   if(dir[s+3] != -impDir) return false;
+   double W5e=p[s], A=p[s+1], B=p[s+2], C=p[s+3];
+   if(impDir == +1)
+   {
+      if(A >= W5e) return false;             // A goes down
+      if(B <= A)   return false;             // B retraces up
+      if(B > W5e * 1.05) return false;        // B usually < W5e (allow irregular flat)
+      if(C >= A)   return false;             // C breaks A (zigzag) OR ~equal (flat) — allow some tol
+   }
+   else
+   {
+      if(A <= W5e) return false;
+      if(B >= A)   return false;
+      if(B < W5e * 0.95) return false;
+      if(C <= A)   return false;
+   }
+   return true;
+}
+
 void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
                     double &slP[], datetime &slT[], int &slI[], int nL)
 {
    GA_DeletePrefix(PRE+"WAVE_");
-   int total = nH + nL;
-   if(total < 2) return;
+   ewHasValidCount = false;
+   ewLastImpStart = 0; ewLastImpEnd = 0; ewLastImpDir = 0;
 
-   // Combine into single array, sorted by index ascending (smaller idx = newer in series)
-   double  cP[];   datetime cT[];   int cI[];   int cDir[];   // dir: +1=high, -1=low
+   int total = nH + nL;
+   if(total < 6) return;
+
+   // Build chronological alternating-extreme pivot list
+   double  cP[];   datetime cT[];   int cI[];   int cDir[];
    ArrayResize(cP, total); ArrayResize(cT, total);
    ArrayResize(cI, total); ArrayResize(cDir, total);
    int n = 0;
    for(int i=0; i<nH; i++) { cP[n]=shP[i]; cT[n]=shT[i]; cI[n]=shI[i]; cDir[n]=+1; n++; }
    for(int i=0; i<nL; i++) { cP[n]=slP[i]; cT[n]=slT[i]; cI[n]=slI[i]; cDir[n]=-1; n++; }
-
-   // Sort by index ascending (newest first since arrays are series)
+   // Sort newest first (smaller idx first since series)
    for(int a=0; a<n-1; a++)
       for(int b=a+1; b<n; b++)
          if(cI[b] < cI[a])
@@ -965,56 +1078,114 @@ void DrawWaveLabels(double &shP[], datetime &shT[], int &shI[], int nH,
             int dd=cDir[a]; cDir[a]=cDir[b]; cDir[b]=dd;
          }
 
-   // Take a wider window (up to 24) to ensure we get 8 ALTERNATING after filter
-   int take = MathMin(24, n);
+   // Reverse to chronological (oldest first)
+   double  oP[]; datetime oT[]; int oDir[];
+   ArrayResize(oP, n); ArrayResize(oT, n); ArrayResize(oDir, n);
+   for(int i=0; i<n; i++)
+   { oP[i] = cP[n-1-i]; oT[i] = cT[n-1-i]; oDir[i] = cDir[n-1-i]; }
 
-   // Filter to alternating direction (chronological — oldest first)
-   // For consecutive same-direction swings, keep the more EXTREME one (higher H, lower L)
+   // Filter consecutive same-direction (keep most extreme)
    double  fP[]; datetime fT[]; int fDir[];
-   ArrayResize(fP, take); ArrayResize(fT, take); ArrayResize(fDir, take);
+   ArrayResize(fP, n); ArrayResize(fT, n); ArrayResize(fDir, n);
    int m = 0;
-   for(int k = take-1; k >= 0; k--)   // chronological: oldest → newest
+   for(int i=0; i<n; i++)
    {
-      if(m == 0)
+      if(m == 0) { fP[m]=oP[i]; fT[m]=oT[i]; fDir[m]=oDir[i]; m++; continue; }
+      if(oDir[i] == fDir[m-1])
       {
-         fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k]; m++;
-         continue;
+         bool replace = (oDir[i]==+1) ? (oP[i] > fP[m-1]) : (oP[i] < fP[m-1]);
+         if(replace) { fP[m-1]=oP[i]; fT[m-1]=oT[i]; }
       }
-      if(cDir[k] == fDir[m-1])
+      else { fP[m]=oP[i]; fT[m]=oT[i]; fDir[m]=oDir[i]; m++; }
+   }
+   ArrayResize(fP, m); ArrayResize(fT, m); ArrayResize(fDir, m);
+   if(m < 6) return;
+
+   // Scan from newest back to find valid Elliott impulses + corrections
+   // Save up to 2 completed cycles (8 labelled pivots each)
+   int cycleStart[2];   // start index in f[] for each cycle's W1 START
+   int cyclesFound = 0;
+
+   // try every possible W1 start (need 6 points for impulse; 9 total for full 1-5+ABC)
+   for(int s = m - 9; s >= 0 && cyclesFound < 2; s--)
+   {
+      if(EW_ValidImpulse(fP, fDir, s) && EW_ValidCorrection(fP, fDir, s+5, fDir[s]))
       {
-         // Same direction: replace previous if this one is more extreme
-         bool replace = (cDir[k] == +1) ? (cP[k] > fP[m-1]) : (cP[k] < fP[m-1]);
-         if(replace) { fP[m-1]=cP[k]; fT[m-1]=cT[k]; }
-      }
-      else
-      {
-         fP[m]=cP[k]; fT[m]=cT[k]; fDir[m]=cDir[k]; m++;
+         cycleStart[cyclesFound] = s;
+         cyclesFound++;
+         s -= 8;   // skip past this cycle to find an earlier one
       }
    }
 
-   // Take last 8 (most recent end of chronological list)
-   int startIdx = MathMax(0, m - 8);
-   int count = m - startIdx;
-
-   string labels[8] = {"1","2","3","4","5","A","B","C"};
-
-   for(int i=0; i<count; i++)
+   if(cyclesFound == 0)
    {
-      int j = startIdx + i;
-      string lbl = labels[i];
-      color clr  = (fDir[j]==+1) ? clrYellow : clrAqua;
-      double off = PipsToPrice(WaveLabelOffset) * (fDir[j]==+1 ? 1 : -1);
-      ENUM_ANCHOR_POINT ach = (fDir[j]==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
-      GA_Text(PRE+"WAVE_LBL_"+IntegerToString(i), fT[j], fP[j] + off,
-              lbl, clr, WaveLabelFontSize, ach, "Arial Bold");
-
-      // Draw zigzag line segment from previous wave pivot to this one
-      if(ShowWaveLine && i > 0)
+      // Fallback: try just impulse (5 waves) without ABC
+      for(int s = m - 6; s >= 0; s--)
       {
-         int p = startIdx + i - 1;
-         GA_Trend(PRE+"WAVE_LN_"+IntegerToString(i),
-                  fT[p], fP[p], fT[j], fP[j],
-                  WaveLineColor, WaveLineWidth, STYLE_SOLID, false, false);
+         if(EW_ValidImpulse(fP, fDir, s))
+         {
+            cycleStart[0] = s;
+            cyclesFound = 1;
+            // For Fib anchoring, mark last impulse leg
+            ewLastImpStart  = fP[s];   ewLastImpStartT = fT[s];
+            ewLastImpEnd    = fP[s+1]; ewLastImpEndT   = fT[s+1];
+            ewLastImpDir    = fDir[s];
+            ewHasValidCount = true;
+            break;
+         }
+      }
+   }
+   else
+   {
+      // Use most recent (smallest cyclesFound idx... actually we scan newest first so cycleStart[0] = newest)
+      int s0 = cycleStart[0];
+      // The most-recent COMPLETED single wave to use as Fib anchor:
+      // If correction A-C has fully formed, anchor on Wave 5 (last impulse leg)
+      // This is what "previous wave for retracement" usually means after impulse completes.
+      // If price now starting new cycle, retraces wave C
+      // Default: anchor on the very last completed wave segment (s0+7 → s0+8)
+      // But for clarity, anchor on biggest impulse leg (W3) for confluence
+      // Use W3 (s0+2 → s0+3) as anchor — biggest, most reliable
+      ewLastImpStart  = fP[s0+2];  ewLastImpStartT = fT[s0+2];
+      ewLastImpEnd    = fP[s0+3];  ewLastImpEndT   = fT[s0+3];
+      ewLastImpDir    = fDir[s0+2] == 0 ? fDir[s0] : fDir[s0];
+      ewHasValidCount = true;
+   }
+
+   // Draw labels + zigzag for each cycle found
+   string labels[8] = {"1","2","3","4","5","A","B","C"};
+   for(int cy=0; cy<cyclesFound; cy++)
+   {
+      int s = cycleStart[cy];
+      int maxK = (s+8 < m) ? 8 : (m - s - 1);
+      // Draw start of W1 as anchor (no label, just origin point for zigzag)
+      double prevP = fP[s];
+      datetime prevT = fT[s];
+      for(int k=0; k<maxK; k++)
+      {
+         int j = s + 1 + k;
+         double price = fP[j];
+         datetime tm  = fT[j];
+         int     d    = fDir[j];
+
+         // Wave label
+         string lbl = labels[k];
+         color clr;
+         if(k < 5) clr = (d==+1) ? clrYellow : clrAqua;     // impulse 1-5: yellow/aqua
+         else      clr = (d==+1) ? clrOrange : clrLime;     // correction A-C: orange/lime
+         double off = PipsToPrice(WaveLabelOffset) * (d==+1 ? 1 : -1);
+         ENUM_ANCHOR_POINT ach = (d==+1) ? ANCHOR_LOWER : ANCHOR_UPPER;
+         string nm = StringFormat("%sWAVE_LBL_C%d_%d", PRE, cy, k);
+         GA_Text(nm, tm, price + off, lbl, clr, WaveLabelFontSize, ach, "Arial Bold");
+
+         // Wave zigzag line (segment from prev pivot to this one)
+         if(ShowWaveLine)
+         {
+            string ln = StringFormat("%sWAVE_LN_C%d_%d", PRE, cy, k);
+            GA_Trend(ln, prevT, prevP, tm, price,
+                     WaveLineColor, WaveLineWidth, STYLE_SOLID, false, false);
+         }
+         prevP = price; prevT = tm;
       }
    }
 }
@@ -1898,8 +2069,9 @@ void OnTick()
    // Heavy detections: only on new bar
    if(newBar)
    {
-      DetectSmartTrendline();
+      // SMC first → builds Elliott Wave count → then TL anchors Fib on previous wave
       DetectSmartSMC(atrVal);
+      DetectSmartTrendline();
    }
 
    // Compute display confluence (direction preference from struct)
